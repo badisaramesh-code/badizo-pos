@@ -3262,7 +3262,6 @@ router.post('/save', authenticate, authorize('SERVER', 'ADMIN'), async (req, res
     if (!String(values.hsnCode || '').trim()) requiredErrors.push('HSN code');
     if (!String(gst_percent ?? '').trim()) requiredErrors.push('GST percent');
     if (!String(unit_type ?? '').trim()) requiredErrors.push('Unit');
-    if (!String(purchase_unit_type ?? '').trim()) requiredErrors.push('Purchase unit');
     if (!String(purchase_unit_size ?? '').trim()) requiredErrors.push('Stock per purchase unit');
     if (!String(mrp ?? '').trim()) requiredErrors.push('MRP');
     if (!String(purchase_price ?? '').trim()) requiredErrors.push('Purchase price');

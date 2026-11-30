@@ -23,6 +23,7 @@ export default function LocalAccountsView(){
  const [ledgerPage,setLedgerPage]=useState(null);
  const [isSavingEntry,setIsSavingEntry]=useState(false);
  const savingEntryRef=useRef(false);
+ const duplicateDialogRef=useRef(null);
  const deleteDialogRef = useRef(null);
  const deletingLedgerRef = useRef(false);
  const [deleteTarget, setDeleteTarget] = useState(null);
@@ -102,8 +103,19 @@ export default function LocalAccountsView(){
    const nextFieldId = nextAccountName ? 'local-entry-details' : 'local-account-name-input';
    window.setTimeout(()=>document.getElementById(nextFieldId)?.focus(),0);
    void load({from:nextFrom,to:nextTo});
-  }catch(x){if(scopeRef.current===scope)setError(x.response?.data?.error||'Unable to save entry.');}
+  }catch(x){
+   if(scopeRef.current!==scope)return;
+   if(x.response?.status===409&&x.response.data?.code==='DUPLICATE_LOCAL_POSTING'){
+    setSuggestionsOpen(false);
+    duplicateDialogRef.current?.showModal();
+   }else setError(x.response?.data?.error||'Unable to save entry.');
+  }
   finally{savingEntryRef.current=false;setIsSavingEntry(false);}
+ }
+
+ function resetDuplicatePosting(){
+  setForm(f=>({...blank(),entry_date:f.entry_date,account_name:f.account_name}));
+  document.getElementById('local-entry-details')?.focus();
  }
 
  const edit=useCallback(function edit(r){setEditId(r.id);setForm({entry_date:normalizeDateInput(r.entry_date,''),account_name:r.account_name,details:uppercaseDetails(r.details),remarks:r.remarks||'',dr_amount:Number(r.dr_amount)||'',cr_amount:Number(r.cr_amount)||'',credit_days:r.diary_credit_days==null?'':String(r.diary_credit_days)});document.querySelector('.local-entry-grid')?.scrollIntoView({behavior:'smooth',block:'center'});},[]);
@@ -219,6 +231,15 @@ export default function LocalAccountsView(){
  }
  const ledgerTableBody=useMemo(()=>(<tbody>{visibleRows.length?visibleRows.map(r=><tr key={r.id}><td className="ledger-date-cell">{formatLedgerDate(r.entry_date)}{!r.is_opening&&Number(r.has_diary_reminder)===1&&<><span className="local-diary-reminder-dot" role="img" aria-label="Added to Payment Diary" title="Added to Payment Diary"/>{Number(r.has_diary_payment)===1&&<span className="local-diary-paid-dot" role="img" aria-label="Payment Diary bill fully paid" title="Payment Diary bill fully paid"/>}</>}</td>{!selected&&<td className="ledger-name-column">{r.account_name}</td>}<td className="ledger-details-cell">{uppercaseDetails(r.details)||'-'}</td><td className="ledger-remarks-cell">{capitalizeFirstLetter(r.remarks)||'-'}</td><td className="ledger-clear-column">{r.is_opening?'-':<button type="button" className={`local-clear-check ${Number(r.is_cleared) ? 'checked' : ''}`.trim()} aria-label={Number(r.is_cleared)?'Mark entry not cleared':'Mark entry cleared'} aria-pressed={Boolean(Number(r.is_cleared))} onClick={()=>toggleCleared(r)}>{Number(r.is_cleared) ? '✓' : ''}</button>}</td><td>{Number(r.dr_amount)?formatLedgerAmount(r.dr_amount):'-'}</td><td>{Number(r.cr_amount)?formatLedgerAmount(r.cr_amount):'-'}</td><td><span className={Number(r.balance)<0?'ledger-balance-cr':''}>{formatLedgerAmount(Math.abs(Number(r.balance)))}</span></td><td><strong className={`ledger-entry-type ${ledgerEntryType(r).toLowerCase()}`}>{ledgerEntryType(r)}</strong></td><td>{r.is_opening?'-':<button onClick={()=>edit(r)}>Edit</button>}</td></tr>):<tr><td colSpan="10">No entries for selected dates.</td></tr>}</tbody>),[visibleRows,selected,toggleCleared,edit]);
  return <div className={`local-accounts-view ${scope==='LOCAL'?'local-scope-local':'local-scope-non-local'}`}>
+ <dialog ref={duplicateDialogRef} aria-labelledby="local-duplicate-title"
+  aria-describedby="local-duplicate-message" onClose={resetDuplicatePosting}
+  style={{maxWidth:'min(360px, calc(100% - 32px))',border:'1px solid #c78a39',borderRadius:8,padding:20}}>
+  <h2 id="local-duplicate-title">Double Posting</h2>
+  <p id="local-duplicate-message">A bill with the same date, number and amount was already posted to this ledger.</p>
+  <form method="dialog" className="actions-row">
+   <button type="submit" autoFocus>Cancel</button>
+  </form>
+ </dialog>
  <dialog ref={deleteDialogRef} aria-labelledby="local-ledger-delete-title"
   onCancel={event => { if (deletingLedgerRef.current) event.preventDefault(); }}>
   <h2 id="local-ledger-delete-title">Delete {deleteTarget?.scope === 'LOCAL' ? 'Local' : 'Non-Local'} Ledger</h2>

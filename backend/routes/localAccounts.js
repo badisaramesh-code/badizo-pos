@@ -34,11 +34,21 @@ router.get('/', async(req,res)=>{ const scope=scopeOf(req.query.scope),from=norm
  FROM local_account_entries WHERE account_scope=? AND entry_date<=? ORDER BY account_name, entry_date, id`,[scope,to]); const [profiles]=await db.query(`SELECT account_name, address_details, phone_number, gst_number FROM local_account_ledgers WHERE account_scope=?`,[scope]); const profileMap=new Map(profiles.map(p=>[String(p.account_name).toLocaleLowerCase(),p])); const running=new Map(),ledgerMap=new Map(),rows=[]; all.forEach(row=>{const key=String(row.account_name).toLocaleLowerCase(),balance=(running.get(key)||0)+Number(row.dr_amount||0)-Number(row.cr_amount||0);running.set(key,balance);if(!ledgerMap.has(key))ledgerMap.set(key,{name:row.account_name,entries:0,dr:0,cr:0,...(profileMap.get(key)||{})});const l=ledgerMap.get(key);l.entries++;l.dr+=Number(row.dr_amount||0);l.cr+=Number(row.cr_amount||0);l.balance=l.dr-l.cr;if(String(row.entry_date).slice(0,10)>=from)rows.push({...row,details:String(row.details||'').toUpperCase(),balance,balance_type:balance>=0?'DR':'CR'});}); profiles.forEach(p=>{const key=String(p.account_name).toLocaleLowerCase();if(!ledgerMap.has(key))ledgerMap.set(key,{name:p.account_name,entries:0,dr:0,cr:0,balance:0,...p});}); rows.sort((a,b)=>String(a.entry_date).localeCompare(String(b.entry_date))||Number(a.id)-Number(b.id)); const dr=rows.reduce((s,r)=>s+Number(r.dr_amount||0),0),cr=rows.reduce((s,r)=>s+Number(r.cr_amount||0),0);res.json({scope,from,to,rows,ledgers:[...ledgerMap.values()].sort((a,b)=>a.name.localeCompare(b.name)),totals:{dr,cr,balance:dr-cr}}); } catch(err){console.error('Local accounts load failed:',err.message);res.status(500).json({error:'Unable to load Local / Non-Local accounts.'});} });
 async function saveEntry(req,res,editing=false) {
  let c;
+ let postingLock;
  let reminderLinked=false;
  try {
   const r=clean(req.body), rawDays=String(req.body.credit_days??'').trim();
   if(rawDays && (!/^\d+$/.test(rawDays)||Number(rawDays)>3650)) throw Object.assign(new Error('Days must be a whole number between 0 and 3650.'),{statusCode:400});
-  c=await db.getConnection();await c.beginTransaction();
+  c=await db.getConnection();
+  // Bill references are entered in Details. Plain labels such as SLIP are not bill numbers.
+  const checkDuplicate=!editing && /\d/.test(r.details);
+  if(checkDuplicate){
+   const lockName=`badizo-local-post:${r.scope}:${r.date}`;
+   const [[lock]]=await c.query('SELECT GET_LOCK(?,5) AS acquired',[lockName]);
+   if(Number(lock.acquired)!==1)throw Object.assign(new Error('Another posting is processing. Please try again.'),{statusCode:409});
+   postingLock=lockName;
+  }
+  await c.beginTransaction();
   let id=Number(req.params.id);
   if(editing){
    const [rows]=await c.query('SELECT id FROM local_account_entries WHERE id=? FOR UPDATE',[id]);
@@ -56,6 +66,16 @@ async function saveEntry(req,res,editing=false) {
    }
    await c.query('UPDATE local_account_entries SET account_scope=?,entry_date=?,account_name=?,details=?,remarks=?,dr_amount=?,cr_amount=? WHERE id=?',[r.scope,r.date,r.name,r.details,r.remarks,r.dr,r.cr,id]);
   }else{
+   if(checkDuplicate){
+    const [matches]=await c.query(`SELECT id FROM local_account_entries
+      WHERE account_scope=? AND account_name=? AND entry_date=?
+      AND UPPER(TRIM(details))=? AND dr_amount=? AND cr_amount=? LIMIT 1`,
+    [r.scope,r.name,r.date,r.details,r.dr.toFixed(2),r.cr.toFixed(2)]);
+    if(matches.length){
+     await c.rollback();
+     return res.status(409).json({code:'DUPLICATE_LOCAL_POSTING',error:'This bill was already posted with the same date and amount.'});
+    }
+   }
    const [saved]=await c.query('INSERT INTO local_account_entries (account_scope,entry_date,account_name,details,remarks,dr_amount,cr_amount,created_by) VALUES(?,?,?,?,?,?,?,?)',[r.scope,r.date,r.name,r.details,r.remarks,r.dr,r.cr,req.user.username]);id=saved.insertId;
   }
   if(rawDays&&!reminderLinked){
@@ -64,7 +84,17 @@ async function saveEntry(req,res,editing=false) {
   }
   await c.commit();res.json({success:true,id,diary_posted:Boolean(rawDays)});
  }catch(err){if(c)await c.rollback().catch(()=>{});console.error('Local account entry save failed:',err.message);const status=err.statusCode||err.status||500;res.status(status).json({error:status<500?err.message:'Unable to save account entry.'});}
- finally{if(c)c.release();}
+ finally{
+  if(c){
+   try{
+    if(postingLock)await c.query('SELECT RELEASE_LOCK(?)',[postingLock]);
+    c.release();
+   }catch(error){
+    c.destroy();
+    console.error('Local account posting lock release failed:',error.message);
+   }
+  }
+ }
 }
 router.post('/',(req,res)=>saveEntry(req,res));
 router.put('/:id',(req,res)=>saveEntry(req,res,true));

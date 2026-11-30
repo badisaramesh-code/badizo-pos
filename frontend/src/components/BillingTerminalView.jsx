@@ -245,7 +245,14 @@ function buildHoldToken({ invoiceNo, counterNo, customerLabel }) {
     ? billLabel
     : `HOLD-C${counterNo}-${Date.now()}`;
   const customerText = String(customerLabel || '').trim() || 'WALK-IN';
-  return `${stableBillLabel} - ${customerText.toUpperCase()}`.slice(0, 80);
+  const generatedId = globalThis.crypto?.randomUUID?.()
+    ?.replace(/-/g, '')
+    .slice(0, 16)
+    .toUpperCase()
+    || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`.toUpperCase();
+  const suffix = `-${generatedId}`;
+  const label = `${stableBillLabel} - ${customerText.toUpperCase()}`;
+  return `${label.slice(0, 80 - suffix.length)}${suffix}`;
 }
 
 function parseCounterNoFromLabel(value, fallback = 1) {
@@ -650,6 +657,7 @@ export default function BillingTerminalView({ isActive = true }) {
   const latestCartRef = useRef(cart);
   latestCartRef.current = cart;
   const checkoutRequestIdRef = useRef(initialDraft?.checkoutRequestId || '');
+  const activeHeldBillTokenRef = useRef(initialDraft?.heldBillToken || '');
   const backendPingFailCountRef = useRef(0);
   const previousExchangeModeRef = useRef(exchangeMode);
   const priceCheckKeyTimesRef = useRef([]);
@@ -2644,6 +2652,7 @@ export default function BillingTerminalView({ isActive = true }) {
   }
 
   async function applyHeldBill(savedState, holdToken) {
+    activeHeldBillTokenRef.current = holdToken;
     setInvoiceNo(savedState.invoiceNo || 'Draft');
     setCounterNo(canSelectCounter ? savedState.counterNo || 1 : Number(currentUser?.counter_no || counterNo));
     setCart(savedState.cart || []);
@@ -2662,8 +2671,6 @@ export default function BillingTerminalView({ isActive = true }) {
     setPaymentConfirmed(Boolean(savedState.paymentConfirmed));
     setPrintMode(canUseA4Print ? (savedState.printMode || 'Thermal') : 'Thermal');
     setCashReceived('');
-    await deleteHeldBill(holdToken);
-    refreshHeldBills(savedState.counterNo || counterNo);
     scannerRef.current?.focus();
   }
 
@@ -2690,7 +2697,8 @@ export default function BillingTerminalView({ isActive = true }) {
       paymentReference,
       paymentConfirmed,
       printMode: canUseA4Print ? printMode : 'Thermal',
-      cashReceived
+      cashReceived,
+      heldBillToken: activeHeldBillTokenRef.current || ''
     };
   }
 
@@ -2724,6 +2732,7 @@ export default function BillingTerminalView({ isActive = true }) {
   }
 
   function applyBillWindowState(savedState) {
+    activeHeldBillTokenRef.current = savedState.heldBillToken || '';
     setInvoiceNo(savedState.invoiceNo || 'Draft');
     setCounterNo(canSelectCounter ? savedState.counterNo || 1 : Number(currentUser?.counter_no || counterNo));
     setCart(savedState.cart || []);
@@ -2857,6 +2866,7 @@ export default function BillingTerminalView({ isActive = true }) {
       } catch (error) { setErrorMessage(error.message); return; }
     }
     const { closeActiveWindow = true } = options;
+    activeHeldBillTokenRef.current = '';
     setPriceRefreshMessage('');
     hideHoverBillPreview();
     suppressDraftPersistenceRef.current = true;
@@ -4889,8 +4899,10 @@ export default function BillingTerminalView({ isActive = true }) {
   async function refreshHeldBills(activeCounterNo = counterNo) {
     try {
       setHeldBills(await fetchHeldBills(activeCounterNo));
+      return true;
     } catch (err) {
-      setHeldBills([]);
+      setErrorMessage(err.response?.data?.error || 'Unable to refresh held bills. Previously loaded held bills are still shown.');
+      return false;
     }
   }
 
@@ -4901,13 +4913,15 @@ export default function BillingTerminalView({ isActive = true }) {
     }
 
     const customerLabel = String(holdCustomerName || '').trim() || currentBillCustomerLabel();
-    const holdToken = buildHoldToken({ invoiceNo, counterNo, customerLabel });
+    const existingHeldToken = activeHeldBillTokenRef.current;
+    const holdToken = existingHeldToken || buildHoldToken({ invoiceNo, counterNo, customerLabel });
 
     try {
       const savedState = currentBillSavedState();
       await holdBill(holdToken, savedState, {
         counter_no: counterNo,
         customer_name: customerLabel,
+        overwrite: Boolean(existingHeldToken),
         customer_address: customerAddress,
       customer_remarks: customerRemarks,
         customer_phone: customerPhone,
@@ -4919,7 +4933,7 @@ export default function BillingTerminalView({ isActive = true }) {
       setHoldCustomerName('');
       resetBill();
       restoreScannerFocusSoon();
-      refreshHeldBills(counterNo);
+      await refreshHeldBills(counterNo);
       setIsHeldBillsOpen(true);
     } catch (err) {
       setErrorMessage(err.response?.data?.error || 'Unable to hold bill.');
@@ -5239,6 +5253,12 @@ export default function BillingTerminalView({ isActive = true }) {
 
     const completeSuccessfulCheckout = (savedInvoiceNo, freeItems = [], recovered = false) => {
       clearConfirmedCheckout(counterNo, checkoutRequestIdRef.current);
+      const completedHeldBillToken = activeHeldBillTokenRef.current;
+      if (completedHeldBillToken) {
+        deleteHeldBill(completedHeldBillToken)
+          .then(() => refreshHeldBills(counterNo))
+          .catch(() => setErrorMessage('Sale was saved, but its held-bill copy could not be removed. Check Bill History before resuming it.'));
+      }
       const freeInvoiceItems = freeItems.map((item) => ({
         ...item,
         product_name: String(item.product_name || '').toUpperCase(),

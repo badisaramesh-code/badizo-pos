@@ -34,8 +34,8 @@ const emptyForm = {
   unit_type: '',
   pack_quantity: '',
   pack_unit: '',
-  purchase_unit_type: 'Loose',
-  purchase_unit_size: '1',
+  purchase_unit_type: '',
+  purchase_unit_size: '',
   mrp: '',
   purchase_price: '',
   sale_price: '',
@@ -44,16 +44,16 @@ const emptyForm = {
   qty_3_price: '',
   qty_6_price: '',
   qty_12_price: '',
-  discount_type: 'VALUE',
+  discount_type: '',
   discount_value: '',
   bulk_discount_value: '',
   is_free_item: false,
   free_promo_enabled: false,
   free_promo_name: '',
-  free_promo_qty_per_sale: '1',
+  free_promo_qty_per_sale: '',
   free_promo_total_qty: '',
-  stock_qty: '100',
-  min_stock_alert: '10',
+  stock_qty: '',
+  min_stock_alert: '',
   default_batch_no: '',
   default_mfd_date: '',
   default_expiry_date: '',
@@ -182,10 +182,6 @@ function formatProductDate(value) {
     hour: '2-digit',
     minute: '2-digit'
   });
-}
-
-function todayIso() {
-  return new Date().toISOString();
 }
 
 function dateInputValue(value) {
@@ -408,7 +404,7 @@ async function readProductImportFile(file) {
 
 export default function InventoryDashboardView({ isActive = false, navigationKey = 0, productFormNavigationKey = 0, setActiveWorkspace } = {}) {
   const [products, setProducts] = useState([]);
-  const [form, setForm] = useState({ ...emptyForm, created_at: todayIso() });
+  const [form, setForm] = useState(emptyForm);
   const [filter, setFilter] = useState('');
   const [gstFilter, setGstFilter] = useState('ALL');
   const [gstOptions, setGstOptions] = useState(GST_OPTIONS);
@@ -670,6 +666,7 @@ export default function InventoryDashboardView({ isActive = false, navigationKey
 
     try {
       const product = await lookupExactProduct(barcode);
+      if (barcodeRef.current?.value.trim() !== barcode) return;
       if (product) {
         editProduct(product);
         setStatusMessage(`${product.product_name} loaded for edit.`);
@@ -677,6 +674,7 @@ export default function InventoryDashboardView({ isActive = false, navigationKey
         return;
       }
     } catch (err) {
+      if (barcodeRef.current?.value.trim() !== barcode) return;
       setErrorMessage(err.response?.data?.error || 'Unable to load barcode product details.');
       return;
     }
@@ -691,22 +689,21 @@ export default function InventoryDashboardView({ isActive = false, navigationKey
   }
 
   function resetProductForm() {
-    setForm({ ...emptyForm, created_at: todayIso(), updated_at: '' });
+    setForm(emptyForm);
     focusBarcodeField(12);
   }
 
   function openNewProductForm() {
     setStatusMessage('');
     setErrorMessage('');
-    setForm({ ...emptyForm, created_at: todayIso(), updated_at: '' });
     setActiveProductSection(PRODUCT_SECTIONS.FORM);
-    focusBarcodeField(12);
+    resetProductForm();
   }
 
   function updateField(field, value) {
     setForm((current) => {
       const next = { ...current, [field]: ['product_name', 'alias_names'].includes(field) ? value.toUpperCase() : value };
-      const discountType = field === 'discount_type' ? value : next.discount_type;
+      const discountType = next.discount_type || 'VALUE';
 
       if (field === 'mrp') {
         if (next.sale_price !== '') next.discount_value = calculateDiscountFromPrice(value, next.sale_price, discountType);
@@ -736,8 +733,8 @@ export default function InventoryDashboardView({ isActive = false, navigationKey
       }
 
       if (field === 'discount_type') {
-        if (next.sale_price !== '') next.discount_value = calculateDiscountFromPrice(next.mrp, next.sale_price, value);
-        if (next.wholesale_price !== '') next.bulk_discount_value = calculateDiscountFromPrice(next.mrp, next.wholesale_price, value);
+        if (next.sale_price !== '') next.discount_value = calculateDiscountFromPrice(next.mrp, next.sale_price, discountType);
+        if (next.wholesale_price !== '') next.bulk_discount_value = calculateDiscountFromPrice(next.mrp, next.wholesale_price, discountType);
       }
 
       // Keep the wholesale input empty while the user is replacing its value.
@@ -785,6 +782,7 @@ export default function InventoryDashboardView({ isActive = false, navigationKey
   function normalizedProductForm(source = form) {
     return {
       ...source,
+      discount_type: source.discount_type || 'VALUE',
       default_batch_no: String(source.default_batch_no ?? '').trim().toUpperCase(),
       default_mfd_date: dateInputValue(source.default_mfd_date),
       default_expiry_date: dateInputValue(source.default_expiry_date),
@@ -805,7 +803,6 @@ export default function InventoryDashboardView({ isActive = false, navigationKey
       ['hsn_code', 'HSN code'],
       ['gst_percent', 'GST percent'],
       ['unit_type', 'Unit'],
-      ['purchase_unit_type', 'Purchase unit'],
       ['purchase_unit_size', 'Stock per purchase unit'],
       ['mrp', 'MRP'],
       ['purchase_price', 'Purchase price'],
@@ -916,12 +913,8 @@ export default function InventoryDashboardView({ isActive = false, navigationKey
       });
       const syncedText = result.taxSynced > 1 ? ` HSN/GST synced for ${result.taxSynced} matching products.` : '';
       const savedWholesalePrice = Number(result.wholesalePrice ?? productForm.wholesale_price);
-      setStatusMessage(`${form.product_name} saved. Wholesale price: ${savedWholesalePrice.toFixed(2)}.${syncedText}`);
-      if (productForm.original_barcode) {
-        setForm((current) => ({ ...current, updated_at: todayIso() }));
-      } else {
-        resetProductForm();
-      }
+      setStatusMessage(`${uppercaseProductName(productForm.product_name)} saved. Wholesale price: ${savedWholesalePrice.toFixed(2)}.${syncedText}`);
+      resetProductForm();
       await loadProducts();
     } catch (err) {
       setErrorMessage(err.response?.data?.error || 'Unable to save product.');
@@ -1404,8 +1397,9 @@ export default function InventoryDashboardView({ isActive = false, navigationKey
           </label>
 
           <label className="product-field-order-18">
-            <span className="field-label">Purchase unit</span>
+            <span className="field-label">Purchase unit (optional)</span>
             <select ref={purchaseUnitRef} className="select" value={form.purchase_unit_type} onChange={(event) => updateField('purchase_unit_type', event.target.value)} onKeyDown={(event) => moveOnEnter(event, discountTypeRef)}>
+              <option value="">Select purchase unit</option>
               {PURCHASE_UNIT_OPTIONS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}
             </select>
           </label>
@@ -1464,6 +1458,7 @@ export default function InventoryDashboardView({ isActive = false, navigationKey
           <label className="product-field-order-9">
             <span className="field-label">Discount Type</span>
             <select ref={discountTypeRef} className="select" value={form.discount_type} onChange={(event) => updateField('discount_type', event.target.value)} onKeyDown={(event) => moveOnEnter(event, discountRef)}>
+              <option value="">Select discount type</option>
               <option value="PERCENT">Percent</option>
               <option value="VALUE">Value</option>
             </select>
