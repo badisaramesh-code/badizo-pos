@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   fetchCounterCashLedger,
@@ -9,7 +9,7 @@ import {
 } from '../api/client';
 import { formatDisplayDate, normalizeDateInput, todayIso } from '../utils/date';
 import { formatMoney, toNumber } from '../utils/money';
-import { createCashLedgerPdf } from '../utils/cashLedgerPdf';
+import { createCashLedgerPdf, createCashNoteSummaryPdf } from '../utils/cashLedgerPdf';
 
 const blankEntry = {
   date: todayIso(),
@@ -44,6 +44,8 @@ function parseDenominationDetails(value) {
       const quantity = Number(match[2]);
       if (!Number.isFinite(denomination) || !Number.isFinite(quantity)) return null;
       return {
+        denomination,
+        quantity,
         noteDetail: `${denomination}x${quantity}`,
         amount: denomination * quantity
       };
@@ -76,6 +78,9 @@ export default function CounterCashLedgerView({ initialFrom = '', initialTo = ''
   const [isSaving, setIsSaving] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [isExportingNotes, setIsExportingNotes] = useState(false);
+  const [noteExportError, setNoteExportError] = useState('');
+  const noteDialog = useRef(null);
 
   useEffect(() => {
     loadSettings();
@@ -120,6 +125,8 @@ export default function CounterCashLedgerView({ initialFrom = '', initialTo = ''
             date: index === 0 ? row.entry_date : '',
             details: index === 0 ? `COUNTER ${row.counter_no || ''} SALE`.trim() : '',
             noteDetail: denomination.noteDetail,
+            denomination: denomination.denomination,
+            quantity: denomination.quantity,
             dr: denomination.amount,
             cr: 0,
             balance,
@@ -148,6 +155,22 @@ export default function CounterCashLedgerView({ initialFrom = '', initialTo = ''
     return expandedRows;
   }, [ledger.opening_balance, rows]);
 
+  const noteSummary = useMemo(() => {
+    const counts = new Map();
+    let totalQuantity = 0;
+    let totalAmount = 0;
+    for (const { denomination, quantity } of sheetRows) {
+      if (!(denomination > 0 && quantity > 0)) continue;
+      counts.set(denomination, (counts.get(denomination) || 0) + quantity);
+      totalQuantity += quantity;
+      totalAmount += denomination * quantity;
+    }
+    const denominations = Array.from(counts, ([value, count]) => ({
+      value, count, amount: value * count
+    })).sort((a, b) => b.value - a.value);
+    return { denominations, totalQuantity, totalAmount };
+  }, [sheetRows]);
+
   async function loadSettings() {
     try {
       const settings = await fetchSettings();
@@ -169,11 +192,37 @@ export default function CounterCashLedgerView({ initialFrom = '', initialTo = ''
       const result = await fetchCounterCashLedger({ from: nextFrom, to: nextTo, counterNo });
       setLedger(result);
       if (options.manual) setStatusMessage('Cash ledger loaded.');
+      return result;
     } catch (err) {
       setErrorMessage(err.response?.data?.error || 'Unable to load cash ledger.');
       setLedger({ rows: [], totals: {}, opening_balance: 0, closing_balance: 0 });
     } finally {
       setIsLoading(false);
+    }
+  }
+
+  async function openNoteSummary() {
+    setNoteExportError('');
+    const result = await loadLedger();
+    if (result) noteDialog.current?.showModal();
+  }
+
+  async function exportNoteSummaryPdf() {
+    setIsExportingNotes(true);
+    setNoteExportError('');
+    try {
+      const pdf = await createCashNoteSummaryPdf({
+        from: formatLedgerDate(ledger.from),
+        to: formatLedgerDate(ledger.to),
+        counter: ledger.counter_no,
+        ...noteSummary
+      });
+      const counterSuffix = ledger.counter_no ? `-Counter-${ledger.counter_no}` : '';
+      pdf.save(`BADIZO-Cash-Note-Summary-${ledger.from}-${ledger.to}${counterSuffix}.pdf`);
+    } catch {
+      setNoteExportError('Unable to export note summary PDF. Please try again.');
+    } finally {
+      setIsExportingNotes(false);
     }
   }
 
@@ -324,6 +373,7 @@ export default function CounterCashLedgerView({ initialFrom = '', initialTo = ''
               </select>
             </label>
             <button className="secondary-button" type="submit" disabled={isLoading}>{isLoading ? 'Loading...' : 'View'}</button>
+            <button className="secondary-button" type="button" onClick={openNoteSummary} disabled={isLoading || isSaving}>Note Details</button>
             <button className="secondary-button" type="button" onClick={exportLedgerExcel}>Export Excel</button>
             <button className="secondary-button" type="button" onClick={exportLedgerPdf} disabled={isLoading || isExportingPdf}>{isExportingPdf ? 'Exporting...' : 'Export PDF'}</button>
           </form>
@@ -407,6 +457,33 @@ export default function CounterCashLedgerView({ initialFrom = '', initialTo = ''
         <button className="primary-button cash-ledger-post-button" type="submit" disabled={isSaving}>{isSaving ? 'Saving...' : editingId ? 'Save Changes' : 'Post Entry'}</button>
         {editingId && <button className="secondary-button" style={{ gridColumn: '1 / -1' }} type="button" disabled={isSaving} onClick={cancelEdit}>Cancel</button>}
       </form>
+      <dialog ref={noteDialog} className="cash-note-dialog" aria-labelledby="cash-note-title">
+        <h2 id="cash-note-title" className="panel-title">Cash Note Summary</h2>
+        <p>{formatLedgerDate(ledger.from)} – {formatLedgerDate(ledger.to)} · {ledger.counter_no ? `Counter ${ledger.counter_no}` : 'All Counters'}</p>
+        <table>
+          <thead>
+            <tr><th scope="col">Denomination</th><th scope="col">Count</th><th scope="col">Amount</th></tr>
+          </thead>
+          <tbody>
+            {noteSummary.denominations.map(({ value, count, amount }) => (
+              <tr key={value}><td>{formatMoney(value)}</td><td>{count}</td><td>{formatMoney(amount)}</td></tr>
+            ))}
+            {!noteSummary.denominations.length && (
+              <tr><td colSpan={3}>No denominations recorded for this period.</td></tr>
+            )}
+          </tbody>
+          <tfoot>
+            <tr><th scope="row">Total</th><td>{noteSummary.totalQuantity}</td><td>{formatMoney(noteSummary.totalAmount)}</td></tr>
+          </tfoot>
+        </table>
+        {noteExportError && <p className="alert-box" role="alert">{noteExportError}</p>}
+        <form method="dialog" className="cash-note-dialog-actions">
+          <button className="secondary-button" type="submit">Close</button>
+          <button className="primary-button" type="button" onClick={exportNoteSummaryPdf} disabled={isExportingNotes}>
+            {isExportingNotes ? 'Exporting…' : 'Export PDF'}
+          </button>
+        </form>
+      </dialog>
     </div>
   );
 }

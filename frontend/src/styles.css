@@ -5654,6 +5654,50 @@ body.badizo-ping-fail .brand-pulse-dots span:nth-child(3) {
   height: 38px;
 }
 
+.cash-note-dialog {
+  width: min(480px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: 20px;
+  border: 1px solid #92b79d;
+  border-radius: 8px;
+  background: #fff;
+  color: #172b23;
+}
+
+.cash-note-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.46);
+}
+
+.cash-note-dialog table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.cash-note-dialog th,
+.cash-note-dialog td {
+  padding: 8px 10px;
+  border: 1px solid #c5d9cc;
+  text-align: right;
+}
+
+.cash-note-dialog tr > :first-child {
+  text-align: left;
+}
+
+.cash-note-dialog thead,
+.cash-note-dialog tfoot {
+  background: #deeee1;
+  font-weight: 700;
+}
+
+.cash-note-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
 .cash-ledger-body {
   display: grid;
   gap: 12px;

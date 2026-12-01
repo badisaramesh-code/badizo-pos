@@ -78,3 +78,29 @@ export async function createCashLedgerPdf({ from, to, counter, rows, openingBala
   }
   return pdf;
 }
+
+export async function createCashNoteSummaryPdf({ from, to, counter, denominations, totalQuantity, totalAmount }) {
+  const [{ jsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
+  const pdf = new jsPDF({ format: 'a4' });
+  const money = (amount) => amount.toFixed(2);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(16);
+  pdf.text('BADIZO POS - Cash Note Summary', 14, 18);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(10);
+  pdf.text(`${from} to ${to} | ${counter ? `Counter ${counter}` : 'All Counters'}`, 14, 26);
+
+  autoTable(pdf, {
+    startY: 32,
+    theme: 'grid',
+    head: [['Denomination (INR)', 'Count', 'Amount (INR)']],
+    body: denominations.length
+      ? denominations.map(({ value, count, amount }) => [money(value), count, money(amount)])
+      : [[{ content: 'No denominations recorded for this period.', colSpan: 3 }]],
+    foot: [['Total', totalQuantity, money(totalAmount)]],
+    showFoot: 'lastPage',
+    headStyles: { fillColor: [0, 107, 55] },
+    footStyles: { fillColor: [222, 238, 225], textColor: [23, 43, 35] }
+  });
+  return pdf;
+}
