@@ -4591,6 +4591,40 @@ export default function BillingTerminalView({ isActive = true }) {
     .print-host-a4 * {
       visibility: visible !important;
     }
+    .print-host-a4 .a4-store-invoice {
+      color: #172920;
+      print-color-adjust: exact;
+      -webkit-print-color-adjust: exact;
+    }
+    .print-host-a4 .a4-store-title {
+      background: #08783e !important;
+      color: #fff !important;
+    }
+    .print-host-a4 .a4-store-title span {
+      color: inherit !important;
+    }
+    .print-host-a4 .a4-store-shop-text > strong {
+      color: #08783e;
+    }
+    .print-host-a4 .a4-store-meta > span,
+    .print-host-a4 .a4-store-items thead th,
+    .print-host-a4 .a4-store-gst caption,
+    .print-host-a4 .a4-store-gst thead th {
+      background: #e2f3e9 !important;
+      color: #064e3b !important;
+    }
+    .print-host-a4 .a4-store-items tbody tr:nth-child(even):not(.a4-store-empty-row) td {
+      background: #f4faf6;
+    }
+    .print-host-a4 .a4-store-words,
+    .print-host-a4 .a4-store-gst tfoot td {
+      background: #eaf7ef;
+      color: #064e3b;
+    }
+    .print-host-a4 .a4-store-discount {
+      background: #fff4d8;
+      color: #713f12;
+    }
     html:has(.a4-multi-page),
     html:has(.a4-multi-page) body,
     body:has(.a4-multi-page) {

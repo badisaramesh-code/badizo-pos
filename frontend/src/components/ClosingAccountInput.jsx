@@ -73,6 +73,12 @@ export default function ClosingAccountInput({ index, inputRef, value, onChange, 
       {rows.map((row, i) => <button type="button" role="option" key={row.kind + ':' + row.name}
         id={`${listId}-${i}`} aria-selected={i === active} tabIndex={-1}
         style={{ display: 'block', width: '100%', textAlign: 'left', background: i === active ? '#def1df' : 'white' }}
+        onPointerDown={event => {
+          if (event.pointerType !== 'mouse' || event.button !== 0) return;
+          // Commit before a focus change or popup movement can swallow the click.
+          event.preventDefault();
+          select(row);
+        }}
         onMouseDown={event => event.preventDefault()} onClick={() => select(row)}>
         {row.name} · {row.fromHistory ? 'Use as customer' : labels[row.kind]}
       </button>)}
