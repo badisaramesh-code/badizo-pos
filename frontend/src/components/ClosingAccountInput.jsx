@@ -36,9 +36,20 @@ export default function ClosingAccountInput({ index, inputRef, value, onChange, 
     if(!rows.length){setPosition(null);return undefined;}
     const place=()=>{const rect=anchor.current?.getBoundingClientRect();if(!rect)return;
       const height=Math.min(180,rows.length*40+8),below=window.innerHeight-rect.bottom;
-      setPosition({position:'fixed',left:Math.max(8,Math.min(rect.left,window.innerWidth-Math.min(rect.width,window.innerWidth-16)-8)),top:below>=height+8?rect.bottom+4:Math.max(8,rect.top-height-4),width:Math.min(rect.width,window.innerWidth-16),maxHeight:height,overflowY:'auto',zIndex:10000,background:'#fff',border:'1px solid #79a687',borderRadius:5,boxShadow:'0 5px 18px #173d3030',padding:3});};
-    place();window.addEventListener('resize',place);window.addEventListener('scroll',place,true);
-    return()=>{window.removeEventListener('resize',place);window.removeEventListener('scroll',place,true);};
+      setPosition({position:'fixed',left:Math.max(8,Math.min(rect.left,window.innerWidth-Math.min(rect.width,window.innerWidth-16)-8)),top:below>=height+8?rect.bottom+4:Math.max(8,rect.top-height-4),width:Math.min(rect.width,window.innerWidth-16),maxHeight:height,overflowY:'auto',overscrollBehavior:'contain',zIndex:10000,background:'#fff',border:'1px solid #79a687',borderRadius:5,boxShadow:'0 5px 18px #173d3030',padding:3});};
+    function closeOnAnchorScroll(event) {
+      const target = event.target;
+      if (target !== window && !target.contains?.(anchor.current)) return;
+      setOpen(false);
+      setActive(-1);
+    }
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', closeOnAnchorScroll, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', closeOnAnchorScroll, true);
+    };
   },[rows.length,query,vendors]);
 
   function select(row) {

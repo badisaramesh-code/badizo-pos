@@ -6151,6 +6151,7 @@ body.badizo-ping-fail .brand-pulse-dots span:nth-child(3) {
   height: 146px;
   min-height: 146px;
   max-height: 146px;
+  padding-top: 0;
   overflow-x: auto;
   overflow-y: scroll;
   scrollbar-gutter: stable;
@@ -9751,3 +9752,39 @@ body.badizo-ping-fail .brand-pulse-dots span:nth-child(3) {
 
 .pos-update-available { padding:2px 5px; border-radius:3px; background:#216a49; color:white; font-size:10px; }
 .ledger-balance-cr { color:#b42318; font-weight:700; }
+
+/* Shared A4 invoice colors for preview, print, and PDF export. */
+.a4-store-invoice {
+  color: #172920;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.a4-store-invoice .a4-store-title {
+  background: #08783e !important;
+  color: #fff !important;
+}
+.a4-store-invoice .a4-store-title span {
+  color: inherit !important;
+}
+.a4-store-invoice .a4-store-shop-text > strong {
+  color: #08783e;
+}
+.a4-store-invoice .a4-store-meta > span,
+.a4-store-invoice .a4-store-items thead th,
+.a4-store-invoice .a4-store-gst caption,
+.a4-store-invoice .a4-store-gst thead th {
+  background: #e2f3e9 !important;
+  color: #064e3b !important;
+}
+.a4-store-invoice .a4-store-items tbody tr:nth-child(even):not(.a4-store-empty-row) td {
+  background: #f4faf6;
+}
+.a4-store-invoice .a4-store-words,
+.a4-store-invoice .a4-store-gst tfoot td {
+  background: #eaf7ef;
+  color: #064e3b;
+}
+.a4-store-invoice .a4-store-discount {
+  background: #fff4d8;
+  color: #713f12;
+}
