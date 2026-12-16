@@ -6173,22 +6173,22 @@ body.badizo-ping-fail .brand-pulse-dots span:nth-child(3) {
 
 .handover-table th:nth-child(2),
 .handover-table td:nth-child(2) {
-  min-width: 240px;
+  min-width: 210px;
 }
 
 .handover-table th:nth-child(3),
 .handover-table td:nth-child(3) {
-  min-width: 220px;
+  min-width: 180px;
 }
 
 .handover-table th:nth-child(4),
 .handover-table td:nth-child(4) {
-  width: 145px;
+  width: 155px;
 }
 
 .handover-table th:nth-child(5),
 .handover-table td:nth-child(5) {
-  width: 120px;
+  width: 155px;
   text-align: right;
 }
 
@@ -6475,11 +6475,11 @@ body.badizo-ping-fail .brand-pulse-dots span:nth-child(3) {
     table-layout: fixed;
   }
 
-  .handover-entry-pane .handover-table :is(th, td):nth-child(2),
+  .handover-entry-pane .handover-table :is(th, td):nth-child(2) { min-width: 0; width: calc(75% - 359px); }
   .handover-entry-pane .handover-table :is(th, td):nth-child(3) { min-width: 0; }
   .handover-entry-pane .handover-table :is(th, td):nth-child(1) { width: 40px; }
   .handover-entry-pane .handover-table :is(th, td):nth-child(4),
-  .handover-entry-pane .handover-table :is(th, td):nth-child(5) { width: 85px; }
+  .handover-entry-pane .handover-table :is(th, td):nth-child(5) { width: 115px; }
   .handover-entry-pane .handover-table :is(th, td):nth-child(6) { width: 65px; }
 
   .counter-handover-view > .handover-print-area {
