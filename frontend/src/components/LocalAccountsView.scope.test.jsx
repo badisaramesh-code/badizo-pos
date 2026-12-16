@@ -85,7 +85,7 @@ test('deletes the confirmed Non-Local ledger through the in-app dialog', async (
   }
 });
 
-test('cancel clears the duplicate posting and returns focus for the next bill', async () => {
+test('duplicate warning can cancel the posting or confirm a single retry', async () => {
   global.IS_REACT_ACT_ENVIRONMENT = true;
   fetchLocalAccounts.mockResolvedValue({ rows: [], ledgers: [] });
   saveLocalAccountEntry.mockRejectedValueOnce({ response: { status: 409, data: { code: 'DUPLICATE_LOCAL_POSTING' } } });
@@ -116,6 +116,24 @@ test('cancel clears the duplicate posting and returns focus for the next bill', 
     expect(details.value).toBe('');
     expect(credit.value).toBe('');
     expect(document.activeElement).toBe(details);
+
+    saveLocalAccountEntry.mockRejectedValueOnce({response:{status:409,data:{code:'DUPLICATE_LOCAL_POSTING'}}});
+    saveLocalAccountEntry.mockResolvedValueOnce({});
+    await act(async () => {
+      Simulate.change(details, {target:{value:'Bill 24'}});
+      Simulate.change(credit, {target:{value:'200'}});
+    });
+    await act(async () => Simulate.submit(form));
+    expect(dialog.querySelector('button[value="continue"]').textContent).toBe('Continue');
+    await act(async () => {
+      dialog.returnValue='continue';
+      dialog.removeAttribute('open');
+      dialog.dispatchEvent(new Event('close'));
+      dialog.dispatchEvent(new Event('close'));
+    });
+    expect(saveLocalAccountEntry.mock.calls.filter(([payload]) => payload.allow_duplicate)).toEqual([
+      [expect.objectContaining({details:'BILL 24',account_name:'SUPPLIER',allow_duplicate:true}),null],
+    ]);
   } finally {
     await act(async () => root.unmount());
     container.remove();

@@ -159,14 +159,15 @@ const { lineUnits, rupees, roundedPayable } = require('../utils/checkoutAmounts'
 function currentCheckoutPrice(product, quantity, billingTier) {
   const qty = parseMoney(quantity) || 1;
   const salePrice = parseMoney(product?.sale_price || product?.mrp);
-  const wholesalePrice = parseMoney(product?.wholesale_price) || salePrice;
+  if (String(billingTier || '').toUpperCase() === 'WHOLESALE') {
+    return parseMoney(product?.wholesale_price) || salePrice;
+  }
   const qty3Price = parseMoney(product?.qty_3_price);
   const qty6Price = parseMoney(product?.qty_6_price);
   const qty12Price = parseMoney(product?.qty_12_price);
   if (qty >= 12 && qty12Price > 0) return qty12Price;
   if (qty >= 6 && qty6Price > 0) return qty6Price;
   if (qty >= 3 && qty3Price > 0) return qty3Price;
-  if (String(billingTier || '').toUpperCase() === 'WHOLESALE') return wholesalePrice;
   return salePrice;
 }
 

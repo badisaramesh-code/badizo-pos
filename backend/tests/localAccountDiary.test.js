@@ -4,7 +4,7 @@ let queries=[],commits=0,rollbacks=0,fail=false,linked=false,duplicate=false,rem
 const c={beginTransaction:async()=>{},commit:async()=>{commits++},rollback:async()=>{rollbacks++},release:()=>{},query:async(sql,args=[])=>{
  queries.push({sql,args});
  if(sql.includes('GET_LOCK'))return [[{acquired:1}]];
- if(sql.includes('UPPER(TRIM(details))'))return [duplicate?[{id:7}]:[]];
+ if(sql.includes('UPPER(TRIM(COALESCE(details'))return [duplicate?[{id:7}]:[]];
  if(sql.includes('FROM local_payment_diary d WHERE d.create_request_id'))return [linked?[{id:8,bill_no:'LEDGER-7',version:reminderDeleted?1:0,reminder_status:reminderDeleted?'DELETE':'RESTORE'}]:[]];
  if(sql.includes('FROM local_payment_diary WHERE id=? FOR UPDATE'))return [[{id:8,bill_date:'2026-11-01',due_date:'2026-11-16',amount:100}]];
  if(sql.includes('WHERE request_id=?'))return [[]];
@@ -27,19 +27,25 @@ require.cache[authPath]={id:authPath,filename:authPath,loaded:true,exports:{auth
 const router=require('../routes/localAccounts');
 async function save(body,editing=false){queries=[];commits=0;rollbacks=0;let status=200,result;const route=router.stack.find(l=>l.route?.path===(editing?'/:id':'/')&&l.route.methods[editing?'put':'post']);await route.route.stack[0].handle({body,params:{id:7},user:{username:'admin'}},{status(n){status=n;return this},json(v){result=v}});return {status,result};}
 const bill={account_scope:'NON_LOCAL',entry_date:'2026-11-01',account_name:'SUPPLIER',details:'BILL 23',cr_amount:'100',credit_days:'15'};
-test('duplicate bill postings in either scope stop before saving the ledger or reminder',async()=>{
+test('duplicate bills in both scopes save only after explicit confirmation',async()=>{
  duplicate=true;
  try {
   for(const scope of ['LOCAL','NON_LOCAL']){
-   const r=await save({...bill,account_scope:scope,details:' bill 23 ',remarks:'Different remarks'});
+   const posting={...bill,account_scope:scope,details:' slip ',dr_amount:'27325',cr_amount:'',remarks:'Different remarks'};
+   const r=await save(posting);
    assert.equal(r.status,409);
    assert.equal(r.result.code,'DUPLICATE_LOCAL_POSTING');
    assert.equal(commits,0);
    assert.equal(rollbacks,1);
    assert.ok(!queries.some(q=>q.sql.includes('INSERT INTO')));
-   assert.deepEqual(queries.find(q=>q.sql.includes('UPPER(TRIM(details))')).args,
-    [scope,'SUPPLIER',bill.entry_date,'BILL 23','0.00','100.00']);
+   assert.deepEqual(queries.find(q=>q.sql.includes('UPPER(TRIM(COALESCE(details')).args,
+    [scope,'SUPPLIER',bill.entry_date,'SLIP','27325.00','0.00']);
    assert.match(queries.at(-1).sql,/RELEASE_LOCK/);
+   const confirmed=await save({...posting,allow_duplicate:true});
+   assert.equal(confirmed.status,200);
+   assert.equal(commits,1);
+   assert.ok(queries.some(q=>q.sql.includes('INSERT INTO local_account_entries')));
+   assert.ok(queries.some(q=>q.sql.includes('INSERT INTO local_payment_diary')));
   }
  } finally { duplicate=false; }
 });

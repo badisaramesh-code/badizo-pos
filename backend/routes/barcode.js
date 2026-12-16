@@ -218,6 +218,33 @@ async function sendPrnToPrinter(outputPath, printerShares) {
   );
 }
 
+async function waitForBarcodeQueue(printerShare) {
+  const [, , computer, share] = printerShare.split('\\');
+  const script = `
+$ErrorActionPreference = 'Stop'
+$connection = @{}
+if ($env:BADIZO_QUEUE_HOST -notin @('localhost', '127.0.0.1', $env:COMPUTERNAME)) {
+  $connection.ComputerName = $env:BADIZO_QUEUE_HOST
+}
+$printer = Get-Printer @connection | Where-Object { $_.ShareName -eq $env:BADIZO_QUEUE_SHARE } | Select-Object -First 1
+if (-not $printer) { throw 'Unable to locate the barcode printer queue.' }
+$deadline = (Get-Date).AddSeconds(10)
+Start-Sleep -Milliseconds 500
+while ((Get-Date) -lt $deadline) {
+  $jobs = @(Get-PrintJob @connection -PrinterName $printer.Name)
+  if ($jobs.Count -eq 0) { exit 0 }
+  Start-Sleep -Milliseconds 500
+}
+throw 'The barcode print queue has not finished. Check the printer before retrying.'
+`;
+  const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
+    env: { ...process.env, BADIZO_QUEUE_HOST: computer, BADIZO_QUEUE_SHARE: share },
+    windowsHide: true,
+    timeout: 11000
+  });
+}
+
 router.use(authenticate);
 
 router.get('/template', authorize('SERVER', 'ADMIN'), async (req, res) => {
@@ -408,9 +435,17 @@ router.post('/print', authorize('SERVER', 'ADMIN', 'COUNTER'), async (req, res) 
 
     const outputPath = path.join(OUTPUT_DIR, outputName);
     const printerShare = await sendPrnToPrinter(outputPath, templateMeta.shares);
+    let queueCompleted = false;
+    try {
+      await waitForBarcodeQueue(printerShare);
+      queueCompleted = true;
+    } catch (err) {
+      logError('Unable to verify barcode queue completion', err, { printerShare, outputName });
+    }
 
     res.json({
       printed: true,
+      queue_completed: queueCompleted,
       output_name: outputName,
       output_path: outputPath,
       printer_name: templateMeta.printer,

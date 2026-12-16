@@ -21,7 +21,7 @@ mock('../config/db', { query:async(sql,params)=>{state.queries.push({sql,params}
       if(sql.includes('GET_LOCK'))return [[{acquired:1}]];
       if (sql.includes('FROM invoices') && sql.includes('checkout_request_id')) return [state.existing ? [state.existing] : []];
       if (sql.includes('FROM invoice_items')) return [state.savedItems || [{ barcode: 'PRODUCT1', quantity: 1, sale_price: 100, is_free_bonus: 0 }]];
-      if (sql.includes('FROM products WHERE barcode IN')) return [[{ barcode: 'PRODUCT1', product_name: 'Test product', sale_price: 100 }]];
+      if (sql.includes('FROM products WHERE barcode IN')) return [[{ barcode: 'PRODUCT1', product_name: 'Test product', sale_price: 100, ...state.productPrices }]];
       if (sql.includes('INSERT INTO invoices')) state.invoiceParams = params;
       if (/^\s*(SELECT|SET)/.test(sql)) return [[]];
       return [{ affectedRows: 1, insertId: 1 }];
@@ -103,6 +103,19 @@ test('billing HTTP reliability with an isolated database double', async t => {
     reset(); const response = await post({ ...payload, items: [{ ...payload.items[0], sale_price: 90 }] });
     assert.equal(response.status, 409); assert.equal((await response.json()).code, 'PRICE_CHANGED');
     assert.equal(state.rolledBack, true); assert.equal(state.committed, undefined); assert.equal(state.invoiceParams, undefined);
+  });
+  await t.test('wholesale uses the saved rate while retail uses quantity pricing', async () => {
+    for (const [billing_tier, sale_price] of [['WHOLESALE', 455], ['RETAIL', 460]]) {
+      reset({ productPrices: { sale_price: 475, wholesale_price: 455, qty_3_price: 465, qty_6_price: 460, qty_12_price: 455 } });
+      const total = 6 * sale_price;
+      const response = await post({
+        ...payload, billing_tier,
+        items: [{ ...payload.items[0], quantity: 6, sale_price }],
+        grand_total: total, sub_total: total, cash_received: total
+      });
+      assert.equal(response.status, 200);
+      assert.equal(state.invoiceParams[9], total);
+    }
   });
   await t.test('zero quantity cannot silently turn into one sold item', async () => {
     reset(); const response = await post({ ...payload, items: [{ ...payload.items[0], quantity: 0 }] });

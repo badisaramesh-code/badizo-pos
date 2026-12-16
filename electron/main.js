@@ -790,7 +790,7 @@ $documentToken = '${escapedDocumentToken}'
 $sawBadizoJob = $false
 $deadline = (Get-Date).AddMinutes(5)
 while ((Get-Date) -lt $deadline) {
-  $jobs = @(Get-PrintJob -PrinterName $printerName -ErrorAction SilentlyContinue | Where-Object { [string]$_.DocumentName -like "*$documentToken*" })
+  $jobs = @(Get-PrintJob -PrinterName $printerName | Where-Object { [string]$_.DocumentName -like "*$documentToken*" })
   if ($jobs.Count -gt 0) { $sawBadizoJob = $true }
   if ($sawBadizoJob -and $jobs.Count -eq 0) { exit 0 }
   $currentPrinter = Get-Printer -Name $printerName -ErrorAction SilentlyContinue
@@ -806,7 +806,10 @@ while ((Get-Date) -lt $deadline) {
 exit 3
 `;
   const encodedScript = Buffer.from(script, 'utf16le').toString('base64');
+  let resolveCompletion;
+  const completion = new Promise(resolve => { resolveCompletion = resolve; });
   const monitor = execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encodedScript], { windowsHide: true, timeout: 315000 }, (err) => {
+    resolveCompletion(!err);
     if (!err) return;
     if (err.code === 17) {
       logMessage(`Barcode queue safety: printer ${shareName} went offline; pending job ${documentToken} was cancelled.`);
@@ -814,7 +817,7 @@ exit 3
     }
     if (err.code !== 3) logMessage(`Barcode queue safety monitor ended for ${shareName}/${documentToken}: ${err.message}`);
   });
-  return monitor;
+  return { monitor, completion };
 }
 
 ipcMain.handle('badizo:get-barcode-printers', async (event) => {
@@ -848,9 +851,14 @@ ipcMain.handle('badizo:print-barcode-prn', async (_event, payload) => {
     const rawJobId = Number.parseInt(String(rawResult.stdout || '').trim(), 10) || 0;
     if (!rawJobId) throw new Error('Windows did not create a RAW barcode print job.');
     logMessage(`Barcode RAW job accepted: printer=${shareName}, job=${rawJobId}, document=${documentToken}`);
-    return { ok: true, printed: true, printer_name: shareName, printerName: shareName, printer_share: printerShare, job_token: documentToken, raw_job_id: rawJobId, method: 'electron-windows-raw' };
+    let completionTimeout;
+    const queueCompleted = await Promise.race([
+      queueMonitor.completion,
+      new Promise(resolve => { completionTimeout = setTimeout(() => resolve(false), 10000); })
+    ]).finally(() => clearTimeout(completionTimeout));
+    return { ok: true, printed: true, queue_completed: queueCompleted, printer_name: shareName, printerName: shareName, printer_share: printerShare, job_token: documentToken, raw_job_id: rawJobId, method: 'electron-windows-raw' };
   } catch (err) {
-    queueMonitor?.kill();
+    queueMonitor.monitor.kill();
     logMessage(`Barcode RAW print failed: printer=${shareName}, error=${err.stderr || err.message}`);
     throw err;
   } finally {

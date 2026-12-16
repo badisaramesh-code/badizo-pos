@@ -6,7 +6,16 @@ const vm = require('node:vm');
 
 let queries = [];
 require.cache[require.resolve('../config/db')] = {
-  exports: { query: async (sql, params) => { queries.push({ sql, params }); return /SELECT/i.test(sql.trim().split(/\s/)[0]) ? [[]] : [{ affectedRows: 1 }]; } }
+  exports: {
+    query: async (sql, params) => {
+      queries.push({ sql, params });
+      if (sql.startsWith('SELECT wholesale_price FROM products')) {
+        const write = queries.find(query => query.sql.startsWith('UPDATE products SET wholesale_price'));
+        return [[{ wholesale_price: write.params[0] }]];
+      }
+      return /^SELECT\b/i.test(sql.trim()) ? [[]] : [{ affectedRows: 1 }];
+    }
+  }
 };
 require.cache[require.resolve('../services/auditService')] = { exports: { writeAuditLog: async () => {} } };
 const router = require('../routes/products');
@@ -36,7 +45,7 @@ test('product form defaults blank wholesale to current retail and retains an exp
   assert.equal(context.normalizedProductForm({sale_price:'2900.00',wholesale_price:'2750.00'}).wholesale_price,'2750.00');
 });
 
-test('editing a product replaces its old wholesale default, follows retail, and honours a fresh manual override', () => {
+test('editing a product preserves its saved wholesale override and follows retail after clearing it', () => {
   const component = fs.readFileSync(path.join(__dirname,'../../frontend/src/components/InventoryDashboardView.jsx'),'utf8');
   let form;
   const context = {
@@ -51,20 +60,21 @@ test('editing a product replaces its old wholesale default, follows retail, and 
   vm.runInNewContext(edit + update,context);
   const product={barcode:'89100277',sale_price:150,wholesale_price:140,mrp:150,discount_type:'VALUE'};
   context.editProduct(product);
-  assert.equal(form.wholesale_price,'150');
-  assert.equal(form.wholesale_price_overridden,false);
+  assert.equal(form.wholesale_price,'140');
+  assert.equal(form.wholesale_price_overridden,true);
   context.updateField('sale_price','160');
-  assert.equal(form.wholesale_price,'160');
+  assert.equal(form.wholesale_price,'140');
   context.updateField('wholesale_price','145');
   context.updateField('sale_price','170');
   assert.equal(form.wholesale_price,'145');
   assert.equal(form.wholesale_price_overridden,true);
   context.updateField('wholesale_price','');
-  assert.equal(form.wholesale_price,'170');
+  assert.equal(form.wholesale_price,'');
+  assert.equal(form.wholesale_price_overridden,false);
   context.updateField('discount_value','10');
   assert.equal(form.sale_price,140);
   assert.equal(form.wholesale_price,140);
   context.editProduct(product);
-  assert.equal(form.wholesale_price,'150');
-  assert.equal(form.wholesale_price_overridden,false);
+  assert.equal(form.wholesale_price,'140');
+  assert.equal(form.wholesale_price_overridden,true);
 });

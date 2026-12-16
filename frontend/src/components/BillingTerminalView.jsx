@@ -138,6 +138,9 @@ function clearActivePosDraft() {
 }
 
 function getUnitPrice(item, mode) {
+  if (BILLING_MODES[mode]?.tier === 'WHOLESALE') {
+    return toNumber(item.wholesale_price) || toNumber(item.sale_price || item.mrp);
+  }
   const quantity = toNumber(item.quantity, 1);
   const qty3Price = toNumber(item.qty_3_price);
   const qty6Price = toNumber(item.qty_6_price);
@@ -145,9 +148,6 @@ function getUnitPrice(item, mode) {
   if (quantity >= 12 && qty12Price > 0) return qty12Price;
   if (quantity >= 6 && qty6Price > 0) return qty6Price;
   if (quantity >= 3 && qty3Price > 0) return qty3Price;
-  if (BILLING_MODES[mode]?.tier === 'WHOLESALE') {
-    return toNumber(item.wholesale_price) || toNumber(item.sale_price || item.mrp);
-  }
   return toNumber(item.sale_price || item.mrp);
 }
 

@@ -980,6 +980,8 @@ export default function CounterClosingView({ onClose }) {
 
   const counterOptions = Array.from({ length: counterCount }, (_, index) => index + 1);
 
+  const saveButton = <button className="primary-button handover-save-button" type="button" onClick={handleSave} disabled={isSaving}>{isSaving ? 'Saving...' : 'Save'}</button>;
+
   return (
     <div className="form-stack counter-handover-view">
       <div className="form-stack handover-entry-pane" role="region" aria-label="Counter closing entries" tabIndex={0}>
@@ -1163,12 +1165,16 @@ export default function CounterClosingView({ onClose }) {
             </div>
             <div className="panel-body handover-denomination-grid">
               {denominationRows.map((row, index) => (
-                <label key={row.value}>
-                  <span className="field-label">Rs. {row.value}</span>
-                  <input ref={(element) => { denominationInputRefs.current[index] = element; }} className="field" type="number" min="0" value={denominations[row.value] || ''} onChange={(event) => setDenominations((current) => ({ ...current, [row.value]: event.target.value }))} onKeyDown={(event) => moveBetweenDenominations(event, index)} />
-                  <strong>{formatMoney(row.amount)}</strong>
-                </label>
+                <React.Fragment key={row.value}>
+                  <label>
+                    <span className="field-label">Rs. {row.value}</span>
+                    <input ref={(element) => { denominationInputRefs.current[index] = element; }} className="field" type="number" min="0" value={denominations[row.value] || ''} onChange={(event) => setDenominations((current) => ({ ...current, [row.value]: event.target.value }))} onKeyDown={(event) => moveBetweenDenominations(event, index)} />
+                    <strong>{formatMoney(row.amount)}</strong>
+                  </label>
+                  {Number(row.value) === 1 && saveButton}
+                </React.Fragment>
               ))}
+              {!denominationRows.some(row => Number(row.value) === 1) && saveButton}
             </div>
           </section>
 
@@ -1215,9 +1221,6 @@ export default function CounterClosingView({ onClose }) {
             <input className="field" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Optional remarks for this handover sheet" />
           </label>
 
-          <div className="report-action-row">
-            <button className="primary-button handover-save-button" type="button" onClick={handleSave} disabled={isSaving}>{isSaving ? 'Saving...' : 'Save Handover Sheet and Post Ledger'}</button>
-          </div>
         </div>
       </section>
 

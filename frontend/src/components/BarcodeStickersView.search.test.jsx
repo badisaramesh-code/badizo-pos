@@ -2,7 +2,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Simulate } from 'react-dom/test-utils';
 import BarcodeStickersView from './BarcodeStickersView';
-import { searchProducts, fetchSettings, lookupExactProduct } from '../api/client';
+import { searchProducts, fetchSettings, lookupExactProduct, generateBarcodePrn, printBarcodePrn } from '../api/client';
 
 jest.mock('../api/client', () => ({
   searchProducts: jest.fn(), lookupExactProduct: jest.fn(), fetchSettings: jest.fn(), fetchBarcodeTemplate: jest.fn(),
@@ -49,6 +49,34 @@ test('exact code Enter loads the product', async () => {
   await typeAndSearch('979127');
   await act(async () => Simulate.keyDown(searchInput(), { key: 'Enter' }));
   expect(loaded()).toBe(true);
+});
+
+test.each([true, false])('sticker count stays red until the print queue responds (completed: %s)', async (success) => {
+  await typeAndSearch('979127');
+  await act(async () => Simulate.keyDown(searchInput(), { key: 'Enter' }));
+  const countInput = container.querySelector('.sticker-count-field input');
+  const printerInput = [...container.querySelectorAll('label')].find(label => label.textContent.startsWith('Printer Name'))?.querySelector('select');
+  await act(async () => Simulate.change(printerInput, { target: { value: 'Test Printer' } }));
+  await act(async () => Simulate.change(countInput, { target: { value: '20' } }));
+  generateBarcodePrn.mockResolvedValue({ sticker_count: 20, output_name: 'test.prn' });
+  let finishPrint;
+  printBarcodePrn.mockImplementationOnce(() => new Promise(resolve => {
+    finishPrint = () => resolve({ printer_name: 'Test Printer', queue_completed: success });
+  }));
+  await act(async () => Simulate.keyDown(countInput, { key: 'Enter' }));
+  expect(countInput.value).toBe('20');
+  expect(countInput.readOnly).toBe(true);
+  expect(countInput.style.color).toBe('rgb(185, 28, 28)');
+  await act(async () => finishPrint());
+  if (!success) {
+    await act(async () => jest.advanceTimersByTime(9999));
+    expect(countInput.value).toBe('20');
+    expect(countInput.style.color).toBe('rgb(185, 28, 28)');
+    await act(async () => jest.advanceTimersByTime(1));
+  }
+  expect(countInput.value).toBe('');
+  expect(countInput.readOnly).toBe(false);
+  expect(countInput.style.color).toBe('');
 });
 
 test.each(['search', 'barcode'])('89300286 loads via exact lookup from the %s field', async (field) => {

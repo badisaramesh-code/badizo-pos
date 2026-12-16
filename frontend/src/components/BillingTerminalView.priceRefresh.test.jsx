@@ -15,10 +15,10 @@ let container, root;
 const conflict = { response: { status: 409, data: { code: 'PRICE_CHANGED', error: 'Rate updated' } } };
 const completeButton = () => [...container.querySelectorAll('button')].find(el => el.textContent === 'Complete Sale');
 
-async function mount({ paymentMode = 'Cash', received = '200' } = {}) {
+async function mount({ paymentMode = 'Cash', received = '200', billingMode = 'RETAIL_LOCAL', cart } = {}) {
   localStorage.setItem('badizo_pos_active_draft', JSON.stringify({
-    username: 'counter1', counterNo: 1, systemNo: 1, invoiceNo: 'UNSAVED', billingMode: 'RETAIL_LOCAL',
-    cart: [{ barcode: 'COLGATE', product_name: 'Colgate', sale_price: 100, mrp: 150, quantity: 1, gst_percent: 18 }],
+    username: 'counter1', counterNo: 1, systemNo: 1, invoiceNo: 'UNSAVED', billingMode,
+    cart: cart || [{ barcode: 'COLGATE', product_name: 'Colgate', sale_price: 100, mrp: 150, quantity: 1, gst_percent: 18 }],
     paymentMode, paymentConfirmed: true, customerPhone: 'NO',
     checkoutRequestId: 'old-request-123456', cashReceived: received
   }));
@@ -66,6 +66,21 @@ test.each([70, 120])('server rate change to %s automatically retries cash and pr
   expect(invoice.totals.grand).toBe(price);
   expect(invoice.changeReturned).toBe(200 - price);
 });
+
+test.each([['WHOLESALE_LOCAL', '455.00'], ['RETAIL_LOCAL', '460.00']])(
+  '%s shows the correct billing rate at quantity six',
+  async (billingMode, expectedRate) => {
+    await mount({
+      billingMode,
+      cart: [{
+        barcode: '8904083300458', product_name: 'MILKY MIST MALAI PANEER',
+        sale_price: 475, mrp: 475, wholesale_price: 455, qty_3_price: 465,
+        qty_6_price: 460, qty_12_price: 455, quantity: 6, gst_percent: 5
+      }]
+    });
+    expect(container.querySelector('tbody tr').textContent).toContain(expectedRate);
+  }
+);
 
 test('clock ticks and quantity edits skip receipt rendering until native print requests the latest bill', async () => {
   await mount();

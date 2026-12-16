@@ -438,7 +438,7 @@ export async function generateBarcodePrn(payload) {
 }
 
 export async function printBarcodePrn(payload) {
-  const { data } = await api.post('/barcode/print', payload);
+  const { data } = await api.post('/barcode/print', payload, { timeout: 90000 });
   return data;
 }
 

@@ -43,8 +43,7 @@ async function saveEntry(req,res,editing=false) {
   const r=clean(req.body), rawDays=String(req.body.credit_days??'').trim();
   if(rawDays && (!/^\d+$/.test(rawDays)||Number(rawDays)>3650)) throw Object.assign(new Error('Days must be a whole number between 0 and 3650.'),{statusCode:400});
   c=await db.getConnection();
-  // Bill references are entered in Details. Plain labels such as SLIP are not bill numbers.
-  const checkDuplicate=!editing && /\d/.test(r.details);
+  const checkDuplicate=!editing;
   if(checkDuplicate){
    const lockName=`badizo-local-post:${r.scope}:${r.date}`;
    const [[lock]]=await c.query('SELECT GET_LOCK(?,5) AS acquired',[lockName]);
@@ -84,9 +83,9 @@ async function saveEntry(req,res,editing=false) {
    if(checkDuplicate){
     const [matches]=await c.query(`SELECT id FROM local_account_entries
       WHERE account_scope=? AND account_name=? AND entry_date=?
-      AND UPPER(TRIM(details))=? AND dr_amount=? AND cr_amount=? LIMIT 1`,
+      AND UPPER(TRIM(COALESCE(details, '')))=? AND dr_amount=? AND cr_amount=? LIMIT 1`,
     [r.scope,r.name,r.date,r.details,r.dr.toFixed(2),r.cr.toFixed(2)]);
-    if(matches.length){
+    if(matches.length && req.body.allow_duplicate!==true){
      await c.rollback();
      return res.status(409).json({code:'DUPLICATE_LOCAL_POSTING',error:'This bill was already posted with the same date and amount.'});
     }

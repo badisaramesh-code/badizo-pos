@@ -143,6 +143,7 @@ export default function BarcodeStickersView({ isActive = false, onBackToProductF
   const [statusMessage, setStatusMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [isPrinting, setIsPrinting] = useState(false);
+  const [printingStickerCount, setPrintingStickerCount] = useState(null);
   const [activePrintJob, setActivePrintJob] = useState(null);
   const [isCancellingPrint, setIsCancellingPrint] = useState(false);
   const [barcodePrinterTemplates, setBarcodePrinterTemplates] = useState({});
@@ -319,6 +320,7 @@ export default function BarcodeStickersView({ isActive = false, onBackToProductF
   }
 
   function resetStickerSelection({ clearMessages = false } = {}) {
+    setPrintingStickerCount(null);
     setSearchQuery('');
     setSuggestions([]);
     setSelectedSearchIndex(0);
@@ -520,6 +522,7 @@ export default function BarcodeStickersView({ isActive = false, onBackToProductF
   }
 
   async function generatePrn({ sendToPrinter = false } = {}) {
+    if (printBusyRef.current) return;
     setErrorMessage('');
     setStatusMessage('');
     if (!form.barcode || !form.product_name) {
@@ -530,9 +533,10 @@ export default function BarcodeStickersView({ isActive = false, onBackToProductF
       setErrorMessage('Select the Windows printer used for the working test page, then print.');
       return;
     }
-    if (printBusyRef.current) return;
     printBusyRef.current = true;
     setIsPrinting(true);
+    const printStartedAt = Date.now();
+    if (sendToPrinter) setPrintingStickerCount(form.stickerCount);
     try {
       // Check the local queue before generating a file, which also adds stock.
       if (sendToPrinter && !useServerPrinter && window.badizoDesktop?.getBarcodePrinters) {
@@ -576,12 +580,16 @@ export default function BarcodeStickersView({ isActive = false, onBackToProductF
         setPreparedBatch(null);
         setOutputInfo({ ...result, ...printResult });
         setActivePrintJob(printResult.job_token ? { jobToken: printResult.job_token, shareName: localShareName } : null);
-        setStatusMessage(`Sticker sent to ${printResult.printer_name || selectedPrinterName}. Stock: ${result.old_stock_qty} + ${result.sticker_count} = ${result.new_stock_qty}. File: ${result.output_name}`);
+        setStatusMessage(`${result.sticker_count} sticker(s) sent to ${printResult.printer_name || selectedPrinterName}. Stock: ${result.old_stock_qty} + ${result.sticker_count} = ${result.new_stock_qty}. File: ${result.output_name}`);
         setSuggestions([]);
-        setForm((current) => ({ ...current, stickerCount: '' }));
-        window.setTimeout(() => {
-          stickerCountRef.current?.focus();
-        }, 30);
+        if (printResult.queue_completed !== true) {
+          const remainingMs = 10000 - (Date.now() - printStartedAt);
+          if (remainingMs > 0) await new Promise(resolve => window.setTimeout(resolve, remainingMs));
+        }
+        setForm((current) => current.barcode === form.barcode && current.stickerCount === form.stickerCount
+          ? { ...current, stickerCount: '' }
+          : current);
+        window.setTimeout(() => stickerCountRef.current?.focus(), 30);
       } catch (printErr) {
         setErrorMessage(printErr.response?.data?.error || printErr.message || 'Sticker file was created, but Windows could not send it to the printer.');
         setStatusMessage(`Stock recorded. Check the Windows queue for this batch before sending the saved labels again. File: ${result.output_name}`);
@@ -591,8 +599,10 @@ export default function BarcodeStickersView({ isActive = false, onBackToProductF
     } finally {
       printBusyRef.current = false;
       setIsPrinting(false);
+      setPrintingStickerCount(null);
     }
   }
+
 
   async function cancelActivePrint() {
     if (!activePrintJob || !window.badizoDesktop?.cancelBarcodePrint) return;
@@ -713,9 +723,17 @@ export default function BarcodeStickersView({ isActive = false, onBackToProductF
               <label><span className="field-label">New Discount</span><input className="field" value={form.discount_value || '0.00'} readOnly /></label>
               <label><span className="field-label">New Discount Type</span><input className="field" value={form.discount_type || 'PERCENT'} readOnly /></label>
               <label><span className="field-label">New GST</span><input className="field" value={form.gst_percent || '0'} readOnly /></label>
-              <label className="sticker-count-field"><span className="field-label">Quantity / Stickers</span><input ref={stickerCountRef} className="field" type="number" min="1" step="1" value={form.stickerCount} onChange={(event) => update('stickerCount', event.target.value)} onKeyDown={handleStickerCountKeyDown} /></label>
+              <label className="sticker-count-field">
+                <span className="field-label">Quantity / Stickers</span>
+                <input ref={stickerCountRef} className="field" type="number" min="1" step="1"
+                  value={printingStickerCount ?? form.stickerCount}
+                  readOnly={printingStickerCount !== null}
+                  style={printingStickerCount !== null ? { color: '#b91c1c' } : undefined}
+                  onChange={(event) => update('stickerCount', event.target.value)}
+                  onKeyDown={handleStickerCountKeyDown} />
+              </label>
               <button className="primary-button" type="button" onClick={() => generatePrn({ sendToPrinter: true })} disabled={isPrinting}>
-                {isPrinting ? 'Preparing labels…' : reusableBatch ? 'Print Saved Labels' : 'Print Barcode Labels'}
+                {isPrinting ? 'Printing labels…' : reusableBatch ? 'Print Saved Labels' : 'Print Barcode Labels'}
               </button>
               <button className="danger-button" type="button" onClick={cancelActivePrint} disabled={!activePrintJob || isPrinting || isCancellingPrint}>
                 {isCancellingPrint ? 'Cancelling...' : 'Cancel Print'}

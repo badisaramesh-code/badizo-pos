@@ -24,6 +24,7 @@ export default function LocalAccountsView(){
  const [isSavingEntry,setIsSavingEntry]=useState(false);
  const savingEntryRef=useRef(false);
  const duplicateDialogRef=useRef(null);
+ const duplicatePostingRef=useRef(null);
  const deleteDialogRef = useRef(null);
  const deletingLedgerRef = useRef(false);
  const [deleteTarget, setDeleteTarget] = useState(null);
@@ -87,17 +88,23 @@ export default function LocalAccountsView(){
   return()=>document.removeEventListener('keydown',moveLikeTab);
  },[]);
  function startAdd(){setEditId(null);setForm({...blank(),account_name:selected});document.querySelector('.local-entry-grid')?.scrollIntoView({behavior:'smooth',block:'center'});}
- async function submit(e){
-  e.preventDefault();if(savingEntryRef.current)return;
+ function submit(e){
+  e.preventDefault();
+  void saveEntry(form);
+ }
+ async function saveEntry(posting,allowDuplicate=false){
+  if(savingEntryRef.current)return;
   savingEntryRef.current=true;setIsSavingEntry(true);setError('');setMessage('');
   try{
-   const savedDate=normalizeDateInput(form.entry_date,'');
-   await saveLocalAccountEntry({...form,entry_date:savedDate,account_scope:scope},editId);
+   const savedDate=normalizeDateInput(posting.entry_date,'');
+   const payload={...posting,entry_date:savedDate,account_scope:scope};
+   if(allowDuplicate)payload.allow_duplicate=true;
+   await saveLocalAccountEntry(payload,editId);
    if(scopeRef.current!==scope)return;
    const nextFrom=savedDate&&savedDate<from?savedDate:from,nextTo=savedDate&&savedDate>to?savedDate:to;
    if(nextFrom!==from)setFrom(nextFrom);if(nextTo!==to)setTo(nextTo);
-   setMessage(form.credit_days!==''&&form.credit_days!=null?'Bill saved with Payment Diary reminder.':editId?'Entry updated.':'Entry added to ledger.');
-   const nextAccountName = editId ? '' : form.account_name.trim();
+   setMessage(posting.credit_days!==''&&posting.credit_days!=null?'Bill saved with Payment Diary reminder.':editId?'Entry updated.':'Entry added to ledger.');
+   const nextAccountName = editId ? '' : posting.account_name.trim();
    setForm({ ...blank(), account_name: nextAccountName });
    setEditId(null);setSuggestionsOpen(false);setSuggestionIndex(0);
    const nextFieldId = nextAccountName ? 'local-entry-details' : 'local-account-name-input';
@@ -106,14 +113,25 @@ export default function LocalAccountsView(){
   }catch(x){
    if(scopeRef.current!==scope)return;
    if(x.response?.status===409&&x.response.data?.code==='DUPLICATE_LOCAL_POSTING'){
+    const dialog=duplicateDialogRef.current;
+    if(!dialog)return;
     setSuggestionsOpen(false);
-    duplicateDialogRef.current?.showModal();
+    duplicatePostingRef.current={posting,scope};
+    dialog.returnValue='';
+    dialog.showModal();
    }else setError(x.response?.data?.error||'Unable to save entry.');
   }
   finally{savingEntryRef.current=false;setIsSavingEntry(false);}
  }
 
- function resetDuplicatePosting(){
+ function handleDuplicateClose(event){
+  const pending=duplicatePostingRef.current;
+  duplicatePostingRef.current=null;
+  if(!pending||pending.scope!==scope)return;
+  if(event.currentTarget.returnValue==='continue'){
+   void saveEntry(pending.posting,true);
+   return;
+  }
   setForm(f=>({...blank(),entry_date:f.entry_date,account_name:f.account_name}));
   document.getElementById('local-entry-details')?.focus();
  }
@@ -232,12 +250,13 @@ export default function LocalAccountsView(){
  const ledgerTableBody=useMemo(()=>(<tbody>{visibleRows.length?visibleRows.map(r=><tr key={r.id}><td className="ledger-date-cell">{formatLedgerDate(r.entry_date)}{!r.is_opening&&Number(r.has_diary_reminder)===1&&<><span className="local-diary-reminder-dot" role="img" aria-label="Added to Payment Diary" title="Added to Payment Diary"/>{Number(r.has_diary_payment)===1&&<span className="local-diary-paid-dot" role="img" aria-label="Payment Diary bill fully paid" title="Payment Diary bill fully paid"/>}</>}</td>{!selected&&<td className="ledger-name-column">{r.account_name}</td>}<td className="ledger-details-cell">{uppercaseDetails(r.details)||'-'}</td><td className="ledger-remarks-cell">{capitalizeFirstLetter(r.remarks)||'-'}</td><td className="ledger-clear-column">{r.is_opening?'-':<button type="button" className={`local-clear-check ${Number(r.is_cleared) ? 'checked' : ''}`.trim()} aria-label={Number(r.is_cleared)?'Mark entry not cleared':'Mark entry cleared'} aria-pressed={Boolean(Number(r.is_cleared))} onClick={()=>toggleCleared(r)}>{Number(r.is_cleared) ? '✓' : ''}</button>}</td><td>{Number(r.dr_amount)?formatLedgerAmount(r.dr_amount):'-'}</td><td>{Number(r.cr_amount)?formatLedgerAmount(r.cr_amount):'-'}</td><td><span className={Number(r.balance)<0?'ledger-balance-cr':''}>{formatLedgerAmount(Math.abs(Number(r.balance)))}</span></td><td><strong className={`ledger-entry-type ${ledgerEntryType(r).toLowerCase()}`}>{ledgerEntryType(r)}</strong></td><td>{r.is_opening?'-':<button onClick={()=>edit(r)}>Edit</button>}</td></tr>):<tr><td colSpan="10">No entries for selected dates.</td></tr>}</tbody>),[visibleRows,selected,toggleCleared,edit]);
  return <div className={`local-accounts-view ${scope==='LOCAL'?'local-scope-local':'local-scope-non-local'}`}>
  <dialog ref={duplicateDialogRef} aria-labelledby="local-duplicate-title"
-  aria-describedby="local-duplicate-message" onClose={resetDuplicatePosting}
+  aria-describedby="local-duplicate-message" onClose={handleDuplicateClose}
   style={{maxWidth:'min(360px, calc(100% - 32px))',border:'1px solid #c78a39',borderRadius:8,padding:20}}>
   <h2 id="local-duplicate-title">Double Posting</h2>
-  <p id="local-duplicate-message">A bill with the same date, number and amount was already posted to this ledger.</p>
-  <form method="dialog" className="actions-row">
-   <button type="submit" autoFocus>Cancel</button>
+  <p id="local-duplicate-message">An entry with the same date, details and amount was already posted to this ledger.</p>
+  <form method="dialog" style={{display:'flex',alignItems:'center',gap:8}}>
+   <button type="submit" value="cancel" className="primary-button" autoFocus>Cancel</button>
+   <button type="submit" value="continue" className="secondary-button">Continue</button>
   </form>
  </dialog>
  <dialog ref={deleteDialogRef} aria-labelledby="local-ledger-delete-title"
