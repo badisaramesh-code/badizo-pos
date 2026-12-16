@@ -6054,7 +6054,7 @@ body.badizo-ping-fail .brand-pulse-dots span:nth-child(3) {
   font-size: 12px;
 }
 
-.counter-handover-view > .panel > .panel-header.green {
+.handover-entry-pane > .panel > .panel-header.green {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 10px;
@@ -6063,13 +6063,13 @@ body.badizo-ping-fail .brand-pulse-dots span:nth-child(3) {
   padding: 5px 10px;
 }
 
-.counter-handover-view > .panel > .panel-header.green .panel-title {
+.handover-entry-pane > .panel > .panel-header.green .panel-title {
   white-space: nowrap;
   font-size: 15px;
   line-height: 1.1;
 }
 
-.counter-handover-view > .panel > .panel-header.green .report-filter-row {
+.handover-entry-pane > .panel > .panel-header.green .report-filter-row {
   display: grid;
   grid-template-columns: minmax(145px, 170px) minmax(145px, 170px) auto auto;
   justify-content: end;
@@ -6077,18 +6077,18 @@ body.badizo-ping-fail .brand-pulse-dots span:nth-child(3) {
   gap: 7px;
 }
 
-.counter-handover-view > .panel > .panel-header.green .field-label {
+.handover-entry-pane > .panel > .panel-header.green .field-label {
   display: none;
 }
 
-.counter-handover-view > .panel > .panel-header.green .field,
-.counter-handover-view > .panel > .panel-header.green .secondary-button {
+.handover-entry-pane > .panel > .panel-header.green .field,
+.handover-entry-pane > .panel > .panel-header.green .secondary-button {
   min-height: 30px;
   padding: 5px 9px;
   font-size: 12px;
 }
 
-.counter-handover-view > .counter-handover-card > .panel-header.green {
+.handover-entry-pane > .counter-handover-card > .panel-header.green {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
@@ -6097,14 +6097,14 @@ body.badizo-ping-fail .brand-pulse-dots span:nth-child(3) {
   padding: 4px 8px;
 }
 
-.counter-handover-view > .counter-handover-card > .panel-header.green .panel-title {
+.handover-entry-pane > .counter-handover-card > .panel-header.green .panel-title {
   flex: 0 0 auto;
   margin: 0;
   font-size: 14px;
   line-height: 1;
 }
 
-.counter-handover-view > .counter-handover-card > .panel-header.green .closing-filter-row {
+.handover-entry-pane > .counter-handover-card > .panel-header.green .closing-filter-row {
   display: flex;
   flex: 1 1 auto;
   flex-wrap: nowrap;
@@ -6114,19 +6114,19 @@ body.badizo-ping-fail .brand-pulse-dots span:nth-child(3) {
   min-width: 0;
 }
 
-.counter-handover-view > .counter-handover-card > .panel-header.green .date-range-field {
+.handover-entry-pane > .counter-handover-card > .panel-header.green .date-range-field {
   min-width: 126px;
   width: 126px;
 }
 
-.counter-handover-view > .counter-handover-card > .panel-header.green label:not(.date-range-field) {
+.handover-entry-pane > .counter-handover-card > .panel-header.green label:not(.date-range-field) {
   min-width: 104px;
   width: 104px;
 }
 
-.counter-handover-view > .counter-handover-card > .panel-header.green .field,
-.counter-handover-view > .counter-handover-card > .panel-header.green .select,
-.counter-handover-view > .counter-handover-card > .panel-header.green .secondary-button {
+.handover-entry-pane > .counter-handover-card > .panel-header.green .field,
+.handover-entry-pane > .counter-handover-card > .panel-header.green .select,
+.handover-entry-pane > .counter-handover-card > .panel-header.green .secondary-button {
   height: 28px;
   min-height: 28px;
   padding: 4px 8px;
@@ -6437,6 +6437,74 @@ body.badizo-ping-fail .brand-pulse-dots span:nth-child(3) {
   grid-template-columns: 1fr 1fr 1fr;
   margin-top: 20mm;
   font-size: 13px;
+}
+
+@media screen and (min-width: 1240px) and (min-height: 740px) {
+  .counter-handover-view {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .counter-handover-view > .handover-entry-pane {
+    min-width: 0;
+    max-height: calc(100dvh - 150px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+
+  .handover-entry-pane > .counter-handover-card > .panel-header.green,
+  .handover-entry-pane > .counter-handover-card > .panel-header.green .closing-filter-row {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .handover-entry-pane .handover-heading,
+  .handover-entry-pane .handover-actions-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .handover-entry-pane .handover-sales-strip,
+  .handover-entry-pane .handover-total-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .handover-entry-pane .handover-table {
+    min-width: 0;
+    table-layout: fixed;
+  }
+
+  .handover-entry-pane .handover-table :is(th, td):nth-child(2),
+  .handover-entry-pane .handover-table :is(th, td):nth-child(3) { min-width: 0; }
+  .handover-entry-pane .handover-table :is(th, td):nth-child(1) { width: 40px; }
+  .handover-entry-pane .handover-table :is(th, td):nth-child(4),
+  .handover-entry-pane .handover-table :is(th, td):nth-child(5) { width: 85px; }
+  .handover-entry-pane .handover-table :is(th, td):nth-child(6) { width: 65px; }
+
+  .counter-handover-view > .handover-print-area {
+    min-width: 0;
+    overflow: visible;
+  }
+
+  .counter-handover-view > .handover-print-area .handover-print-sheet {
+    width: 100%;
+    min-height: 0;
+    padding: 8px;
+    font-size: 10px;
+    overflow-wrap: anywhere;
+  }
+
+  .counter-handover-view .handover-print-sheet :is(th, td) {
+    height: clamp(11px, 1.65dvh, 17px);
+    padding: 0 3px;
+    line-height: 1.08;
+  }
+
+  .counter-handover-view .handover-print-sheet :is(th, td):nth-child(4),
+  .counter-handover-view .handover-print-sheet :is(th, td):nth-child(5) { width: 16%; }
+  .counter-handover-view .handover-print-balance { padding: 5px; gap: 3px; font-size: 11px; }
+  .counter-handover-view .handover-signatures { margin-top: 8px; font-size: 10px; }
 }
 
 .metric-card,
@@ -9233,8 +9301,8 @@ body.badizo-ping-fail .brand-pulse-dots span:nth-child(3) {
 
   .counter-handover-card > .panel-header.green,
   .counter-handover-card > .panel-header.green .closing-filter-row,
-  .counter-handover-view > .panel > .panel-header.green,
-  .counter-handover-view > .panel > .panel-header.green .report-filter-row {
+  .handover-entry-pane > .panel > .panel-header.green,
+  .handover-entry-pane > .panel > .panel-header.green .report-filter-row {
     grid-template-columns: 1fr;
     justify-content: stretch;
   }

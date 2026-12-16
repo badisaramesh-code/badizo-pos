@@ -392,12 +392,10 @@ export default function CounterClosingView({ onClose }) {
         setHandedOverBy('');
         setTakenOverBy('');
         setNotes('');
-        if (manual) {
-          if (!canViewSales) {
-            setStatusMessage('Day sheet loaded.');
-          } else if (nextSnapshot.counter_sales > 0) {
-            setStatusMessage('Sales details loaded for selected sale date and counter.');
-          } else if (nextSnapshot.all_counter_sales > 0) {
+        if (manual && !canViewSales) {
+          setStatusMessage('Day sheet loaded.');
+        } else if (manual && !(nextSnapshot.counter_sales > 0)) {
+          if (nextSnapshot.all_counter_sales > 0) {
             setStatusMessage(`No bills found for ${currentCounterLabel} on ${formatDisplayDate(saleDate)}. All counters have sales for this date.`);
           } else {
             const latestBillDate = nextSnapshot.latest_invoice_date
@@ -984,6 +982,7 @@ export default function CounterClosingView({ onClose }) {
 
   return (
     <div className="form-stack counter-handover-view">
+      <div className="form-stack handover-entry-pane" role="region" aria-label="Counter closing entries" tabIndex={0}>
       {errorMessage && <div className="alert-box">{errorMessage}</div>}
       {statusMessage && <div className="change-box">{statusMessage}</div>}
 
@@ -1264,7 +1263,8 @@ export default function CounterClosingView({ onClose }) {
         </section>
       )}
 
-      <div className="print-area handover-print-area print-a4 print-thermal">
+      </div>
+      <div className="print-area handover-print-area print-a4 print-thermal" role="region" aria-label="Print Preview">
         <div className="handover-print-sheet">
           <div className="thermal-brand-edge">Badizo</div>
           <h1>{shopName}</h1>
