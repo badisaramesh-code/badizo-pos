@@ -105,12 +105,16 @@ test('billing HTTP reliability with an isolated database double', async t => {
     assert.equal(state.rolledBack, true); assert.equal(state.committed, undefined); assert.equal(state.invoiceParams, undefined);
   });
   await t.test('wholesale uses the saved rate while retail uses quantity pricing', async () => {
-    for (const [billing_tier, sale_price] of [['WHOLESALE', 455], ['RETAIL', 460]]) {
-      reset({ productPrices: { sale_price: 475, wholesale_price: 455, qty_3_price: 465, qty_6_price: 460, qty_12_price: 455 } });
-      const total = 6 * sale_price;
+    for (const [billing_tier, quantity, sale_price] of [
+      ['WHOLESALE', 1, 455], ['WHOLESALE', 3, 455], ['WHOLESALE', 6, 455],
+      ['WHOLESALE', 12, 455], ['WHOLESALE', 100, 455],
+      ['RETAIL', 3, 470], ['RETAIL', 6, 470], ['RETAIL', 12, 465]
+    ]) {
+      reset({ productPrices: { sale_price: 475, wholesale_price: 455, qty_3_price: 470, qty_6_price: 470, qty_12_price: 465 } });
+      const total = quantity * sale_price;
       const response = await post({
         ...payload, billing_tier,
-        items: [{ ...payload.items[0], quantity: 6, sale_price }],
+        items: [{ ...payload.items[0], quantity, sale_price }],
         grand_total: total, sub_total: total, cash_received: total
       });
       assert.equal(response.status, 200);

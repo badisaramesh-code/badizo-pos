@@ -28,7 +28,6 @@ router.get('/', async(req,res)=>{ const scope=scopeOf(req.query.scope),from=norm
  EXISTS(SELECT 1 FROM local_payment_diary d
  WHERE d.create_request_id=CONCAT('ledger-entry-',local_account_entries.id)
  AND d.account_scope=local_account_entries.account_scope AND d.account_name=local_account_entries.account_name
- AND COALESCE((SELECT h.change_type FROM local_payment_diary_changes h WHERE h.diary_id=d.id AND h.change_type IN ('DELETE','RESTORE') ORDER BY h.id DESC LIMIT 1),'RESTORE')<>'DELETE'
  AND ROUND(d.amount*100)<=COALESCE((SELECT SUM(ROUND(p.paid_amount*100)+ROUND(p.discount_amount*100)) FROM local_payment_diary_payments p WHERE p.diary_id=d.id AND p.reversed_date IS NULL),0)) AS has_diary_payment,
  (SELECT DATEDIFF(d.due_date,d.bill_date) FROM local_payment_diary d
  WHERE d.create_request_id=CONCAT('ledger-entry-',local_account_entries.id)
@@ -42,6 +41,7 @@ async function saveEntry(req,res,editing=false) {
  try {
   const r=clean(req.body), rawDays=String(req.body.credit_days??'').trim();
   if(rawDays && (!/^\d+$/.test(rawDays)||Number(rawDays)>3650)) throw Object.assign(new Error('Days must be a whole number between 0 and 3650.'),{statusCode:400});
+  const reminderDays=Number(rawDays);
   c=await db.getConnection();
   const checkDuplicate=!editing;
   if(checkDuplicate){
@@ -53,7 +53,7 @@ async function saveEntry(req,res,editing=false) {
   await c.beginTransaction();
   let id=Number(req.params.id);
   if(editing){
-   const [rows]=await c.query('SELECT id FROM local_account_entries WHERE id=? FOR UPDATE',[id]);
+   const [rows]=await c.query('SELECT id, dr_amount FROM local_account_entries WHERE id=? FOR UPDATE',[id]);
    if(!rows.length)throw Object.assign(new Error('Entry not found.'),{statusCode:404});
    const [linked]=await c.query(`SELECT d.id,d.bill_no,
      COALESCE((SELECT MAX(id) FROM local_payment_diary_changes h WHERE h.diary_id=d.id),0) AS version,
@@ -65,18 +65,12 @@ async function saveEntry(req,res,editing=false) {
    if(linked.length){
     reminderLinked=true;
     const diary=linked[0],change={reason:'Updated from Local / Non-Local ledger',version:Number(diary.version),request_id:'ledger-edit-'+crypto.randomUUID()};
-    if(rawDays===''){
-     if(diary.reminder_status!=='DELETE')await diaryService.modify(Number(diary.id),change,req.user.username,'DELETE',c);
-    }
-    else {
-     if(diary.reminder_status==='DELETE'){
-      await diaryService.modify(Number(diary.id),{...change,reason:'Reminder restored by setting Days on the ledger entry'},req.user.username,'RESTORE',c);
-      const [[latest]]=await c.query('SELECT MAX(id) AS version FROM local_payment_diary_changes WHERE diary_id=?',[diary.id]);
-      change.version=Number(latest.version);
-      change.request_id='ledger-edit-'+crypto.randomUUID();
-     }
-     const due=new Date(r.date+'T00:00:00Z');due.setUTCDate(due.getUTCDate()+Number(rawDays));
-     await diaryService.modify(Number(diary.id),{...change,account_scope:r.scope,account_name:r.name,bill_no:diary.bill_no,bill_date:r.date,due_date:due.toISOString().slice(0,10),amount:(r.cr||r.dr).toFixed(2),notes:[r.details,r.remarks].filter(Boolean).join(' | ').slice(0,500)},req.user.username,'EDIT',c);
+    const ledgerEdit={id,sideChanged:(Number(rows[0].dr_amount)>0)!==(r.dr>0)};
+    const due=new Date(r.date+'T00:00:00Z');due.setUTCDate(due.getUTCDate()+reminderDays);
+    const {version}=await diaryService.modify(Number(diary.id),{...change,account_scope:r.scope,account_name:r.name,bill_no:diary.bill_no,bill_date:r.date,due_date:reminderDays?due.toISOString().slice(0,10):undefined,amount:(r.cr||r.dr).toFixed(2),notes:[r.details,r.remarks].filter(Boolean).join(' | ').slice(0,500)},req.user.username,'EDIT',c,ledgerEdit);
+    const disabled=diary.reminder_status==='DELETE';
+    if(disabled!==(reminderDays===0)){
+     await diaryService.modify(Number(diary.id),{version,reason:reminderDays?'Reminder restored by setting Days on the ledger entry':'Reminder disabled by clearing Days on the ledger entry',request_id:'ledger-edit-'+crypto.randomUUID()},req.user.username,reminderDays?'RESTORE':'DELETE',c,ledgerEdit);
     }
    }
   }else{
@@ -92,11 +86,11 @@ async function saveEntry(req,res,editing=false) {
    }
    const [saved]=await c.query('INSERT INTO local_account_entries (account_scope,entry_date,account_name,details,remarks,dr_amount,cr_amount,created_by) VALUES(?,?,?,?,?,?,?,?)',[r.scope,r.date,r.name,r.details,r.remarks,r.dr,r.cr,req.user.username]);id=saved.insertId;
   }
-  if(rawDays&&!reminderLinked){
-   const due=new Date(r.date+'T00:00:00Z');due.setUTCDate(due.getUTCDate()+Number(rawDays));
+  if(reminderDays>0&&!reminderLinked){
+   const due=new Date(r.date+'T00:00:00Z');due.setUTCDate(due.getUTCDate()+reminderDays);
    await diaryService.add({account_scope:r.scope,account_name:r.name,bill_no:'LEDGER-'+id,bill_date:r.date,due_date:due.toISOString().slice(0,10),amount:(r.cr||r.dr).toFixed(2),notes:[r.details,r.remarks].filter(Boolean).join(' | ').slice(0,500),request_id:'ledger-entry-'+id},req.user.username,c);
   }
-  await c.commit();res.json({success:true,id,diary_posted:Boolean(rawDays)});
+  await c.commit();res.json({success:true,id,diary_posted:reminderDays>0});
  }catch(err){if(c)await c.rollback().catch(()=>{});console.error('Local account entry save failed:',err.message);const status=err.statusCode||err.status||500;res.status(status).json({error:status<500?err.message:'Unable to save account entry.'});}
  finally{
   if(c){

@@ -100,10 +100,11 @@ export default function LocalAccountsView(){
    const payload={...posting,entry_date:savedDate,account_scope:scope};
    if(allowDuplicate)payload.allow_duplicate=true;
    await saveLocalAccountEntry(payload,editId);
+   window.dispatchEvent(new Event('badizo-local-diary-updated'));
    if(scopeRef.current!==scope)return;
    const nextFrom=savedDate&&savedDate<from?savedDate:from,nextTo=savedDate&&savedDate>to?savedDate:to;
    if(nextFrom!==from)setFrom(nextFrom);if(nextTo!==to)setTo(nextTo);
-   setMessage(posting.credit_days!==''&&posting.credit_days!=null?'Bill saved with Payment Diary reminder.':editId?'Entry updated.':'Entry added to ledger.');
+   setMessage(Number(posting.credit_days)>0?'Bill saved with Payment Diary reminder.':editId?'Entry updated.':'Entry added to ledger.');
    const nextAccountName = editId ? '' : posting.account_name.trim();
    setForm({ ...blank(), account_name: nextAccountName });
    setEditId(null);setSuggestionsOpen(false);setSuggestionIndex(0);

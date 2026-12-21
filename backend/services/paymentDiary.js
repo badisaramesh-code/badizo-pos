@@ -243,41 +243,44 @@ function createService(pool, { today = todayIndia } = {}) {
   }
   async function history(id) {const [rows]=await pool.query("SELECT *,DATE_FORMAT(payment_date,'%Y-%m-%d') AS payment_date,DATE_FORMAT(reversed_date,'%Y-%m-%d') AS reversed_date FROM local_payment_diary_payments WHERE diary_id=? ORDER BY payment_date,id",[id]);return rows;}
   async function changes(id) {const [rows]=await pool.query("SELECT *,DATE_FORMAT(event_date,'%Y-%m-%d') AS event_date FROM local_payment_diary_changes WHERE diary_id=? ORDER BY id",[id]);return rows;}
-  async function modify(id,body,actor,type='EDIT',connection=null) {
+  async function modify(id,body,actor,type='EDIT',connection=null,ledgerEdit=null) {
     const key=requestId(body.request_id),reason=text(body.reason,255,'Reason',true);
     const intent={id,type,body},hash=fingerprint(intent);
     const work=async c=>{
       const [rows]=await c.query("SELECT *,DATE_FORMAT(bill_date,'%Y-%m-%d') AS bill_date,DATE_FORMAT(due_date,'%Y-%m-%d') AS due_date FROM local_payment_diary WHERE id=? FOR UPDATE",[id]);
       if(!rows.length)fail('Reminder not found.',404);const old=rows[0];
+      const fromLedger=connection&&ledgerEdit&&old.create_request_id===`ledger-entry-${ledgerEdit.id}`;
       const [prior]=await c.query('SELECT id,request_hash FROM local_payment_diary_changes WHERE request_id=?',[key]);
       if(prior.length){if(prior[0].request_hash!==hash)fail('This change request was already used for different details.',409);return {id,duplicate:true};}
       const state=await changeState(c,id);
       if(Number(body.version||0)!==state.version)fail('This reminder changed on another screen. Refresh before editing or deleting it.',409);
       await openDate(c,today());
       if(type==='RESTORE'&&!state.deleted)fail('This reminder is not deleted.',409);
-      if(type!=='RESTORE'&&state.deleted)fail('Restore this reminder before editing it.',409);
+      if(type!=='RESTORE'&&state.deleted&&!(fromLedger&&type==='EDIT'))fail('Restore this reminder before editing it.',409);
       const [paid]=await c.query('SELECT COALESCE(SUM(paid_amount+discount_amount),0) AS settled FROM local_payment_diary_payments WHERE diary_id=? AND reversed_date IS NULL',[id]);
       const settled=Number(paid[0].settled);
       let next={...old};
-      if(type==='DELETE'&&settled>0)fail('Payments or discounts are posted to the ledger. Reverse them in History before deleting this reminder.');
+      if(type==='DELETE'&&settled>0&&!fromLedger)fail('Payments or discounts are posted to the ledger. Reverse them in History before deleting this reminder.');
       if(type==='EDIT'){
         next={account_scope:scope(body.account_scope),account_name:text(body.account_name,180,'Account',true).toUpperCase(),
           bill_no:text(body.bill_no,100,'Invoice number').toUpperCase()||old.bill_no,
-          bill_date:date(body.bill_date,'Bill date'),due_date:date(body.due_date,'Due date'),
+          bill_date:date(body.bill_date,'Bill date'),due_date:date(fromLedger&&body.due_date==null?(old.due_date>=body.bill_date?old.due_date:body.bill_date):body.due_date,'Due date'),
           amount:money(body.amount,'Bill amount')/100,notes:text(body.notes,500,'Notes')};
         if(next.amount<=0||next.bill_date>today()||next.due_date<next.bill_date)fail('Check the amount, bill date and due date.');
-        const financialChange=['account_scope','account_name','bill_no','bill_date'].some(field=>next[field]!==old[field])||Number(next.amount)!==Number(old.amount);
-        if(financialChange&&settled>0)fail('Payments or discounts are already posted. Reverse them in History before changing the account, invoice, bill date or amount.');
+        const identityChange=['account_scope','account_name','bill_no','bill_date'].some(field=>next[field]!==old[field]);
+        const amountChange=Number(next.amount)!==Number(old.amount);
+        const financialChange=identityChange||amountChange;
+        if(settled>0&&(identityChange||(fromLedger?ledgerEdit.sideChanged:amountChange)))fail('Payments or discounts are already posted. Reverse them in History before changing the account, invoice, bill date or ledger side.');
         if(financialChange&&fy(old.bill_date)!==fy(today()))fail('A previous-year reminder can only have its due date and remarks changed.');
         if(financialChange&&fy(next.bill_date)!==fy(today()))fail('Use an active financial year bill date for the corrected reminder.');
         await accountExists(c,next.account_scope,next.account_name);
         await c.query(`UPDATE local_payment_diary SET account_scope=?,account_name=?,bill_no=?,bill_date=?,due_date=?,amount=?,notes=? WHERE id=?`,
           [next.account_scope,next.account_name,next.bill_no,next.bill_date,next.due_date,next.amount,next.notes,id]);
       }
-      await c.query(`INSERT INTO local_payment_diary_changes
+      const [saved]=await c.query(`INSERT INTO local_payment_diary_changes
         (diary_id,change_type,event_date,reason,changes_json,request_id,request_hash,created_by) VALUES(?,?,?,?,?,?,?,?)`,
         [id,type,today(),reason,JSON.stringify({before:old,after:type==='EDIT'?next:{is_deleted:type==='DELETE'}}),key,hash,actor]);
-      return {id};
+      return {id,version:saved.insertId};
     };
     return connection?work(connection):transaction(work);
   }
