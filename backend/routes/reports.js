@@ -369,6 +369,8 @@ router.get('/daily-sales', authorize('SERVER', 'ADMIN'), async (req, res) => {
          i.grand_total,
          i.payment_mode,
          i.billing_counter,
+         i.billing_tier,
+         i.tax_type,
          i.created_at
        FROM invoices i
        LEFT JOIN (
@@ -391,11 +393,12 @@ router.get('/daily-sales', authorize('SERVER', 'ADMIN'), async (req, res) => {
       gst: acc.gst + Number(row.gst_total || 0),
       saleTotal: acc.saleTotal + Number(row.sale_total || 0),
       total: acc.total + Number(row.grand_total || 0),
+      wholesaleSales: acc.wholesaleSales + (row.billing_tier === 'WHOLESALE' ? Number(row.grand_total || 0) : 0),
       exchangeBillCount: acc.exchangeBillCount + (Number(row.exchange_total || 0) > 0 ? 1 : 0),
       exchangeSaleTotal: acc.exchangeSaleTotal + (Number(row.exchange_total || 0) > 0 ? Number(row.sale_total || 0) : 0),
       exchangeLess: acc.exchangeLess + Number(row.exchange_total || 0),
       exchangeNetTotal: acc.exchangeNetTotal + (Number(row.exchange_total || 0) > 0 ? Number(row.grand_total || 0) : 0)
-    }), { billCount: 0, itemCount: 0, taxable: 0, gst: 0, saleTotal: 0, total: 0, exchangeBillCount: 0, exchangeSaleTotal: 0, exchangeLess: 0, exchangeNetTotal: 0 });
+    }), { billCount: 0, itemCount: 0, taxable: 0, gst: 0, saleTotal: 0, total: 0, wholesaleSales: 0, exchangeBillCount: 0, exchangeSaleTotal: 0, exchangeLess: 0, exchangeNetTotal: 0 });
 
     res.json({ from, to, counter: counter || 'ALL', search, rows, totals });
   } catch (err) {

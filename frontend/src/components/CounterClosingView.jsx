@@ -23,6 +23,7 @@ const COUNTER_CLOSING_VIEW_REQUEST_KEY = 'badizo_counter_closing_view_request';
 const COUNTER_CLOSING_LAST_SELECTION_KEY = 'badizo_counter_closing_last_selection';
 const EMPTY_SNAPSHOT = {
   counter_sales: 0,
+  wholesale_sales: 0,
   all_counter_sales: 0,
   cash_sales: 0,
   upi_sales: 0,
@@ -136,6 +137,7 @@ function normalizeSnapshot(source) {
 
   return {
     counter_sales: counterSales,
+    wholesale_sales: toNumber(source?.wholesale_sales),
     all_counter_sales: toNumber(source?.all_counter_sales),
     cash_sales: cashSales,
     upi_sales: upiSales,
@@ -1036,6 +1038,7 @@ export default function CounterClosingView({ onClose }) {
             <div><span>All Exchange Sale</span><strong>{formatMoney(snapshot.all_exchange_sale_total)}</strong></div>
             <div><span>All Exchange Less</span><strong>{formatMoney(snapshot.all_exchange_less)}</strong></div>
             <div><span>All Exchange Net</span><strong>{formatMoney(snapshot.all_exchange_net_total)}</strong></div>
+            <div><span>Wholesale Sale</span><strong>{formatMoney(snapshot.wholesale_sales)}</strong></div>
           </div>}
 
           <div className="handover-actions-row">

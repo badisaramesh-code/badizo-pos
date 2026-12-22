@@ -93,19 +93,20 @@ async function getSalesSnapshot(date, counterNo) {
   const [counterRows] = await db.query(
     `SELECT
        COALESCE(SUM(amount), 0) AS total,
+       COALESCE(SUM(CASE WHEN billing_tier = 'WHOLESALE' THEN amount ELSE 0 END), 0) AS wholesale_sales,
        COALESCE(SUM(CASE WHEN payment_mode = 'Cash' THEN amount ELSE 0 END), 0) AS cash,
        COALESCE(SUM(CASE WHEN payment_mode = 'UPI' THEN amount ELSE 0 END), 0) AS upi,
        COALESCE(SUM(CASE WHEN payment_mode = 'Card' THEN amount ELSE 0 END), 0) AS card,
        COALESCE(SUM(CASE WHEN payment_mode NOT IN ('Cash', 'UPI', 'Card') OR payment_mode IS NULL THEN amount ELSE 0 END), 0) AS other
      FROM (
-       SELECT ip.payment_mode, ip.amount
+       SELECT ip.payment_mode, ip.amount, i.billing_tier
        FROM invoice_payments ip
        INNER JOIN invoices i ON i.invoice_no = ip.invoice_no
        WHERE DATE(i.created_at) = ?
          AND i.billing_counter REGEXP ?
          AND i.invoice_status <> 'CANCELLED'
        UNION ALL
-       SELECT i.payment_mode, i.grand_total AS amount
+       SELECT i.payment_mode, i.grand_total AS amount, i.billing_tier
        FROM invoices i
        LEFT JOIN invoice_payments ip ON ip.invoice_no = i.invoice_no
        WHERE DATE(i.created_at) = ?
@@ -165,6 +166,7 @@ async function getSalesSnapshot(date, counterNo) {
 
   return {
     counter_sales: Number(counterRows[0]?.total || 0),
+    wholesale_sales: Number(counterRows[0]?.wholesale_sales || 0),
     all_counter_sales: Number(allRows[0]?.total || 0),
     cash_sales: Number(counterRows[0]?.cash || 0),
     upi_sales: Number(counterRows[0]?.upi || 0),

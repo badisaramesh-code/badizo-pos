@@ -44,6 +44,13 @@ function getOrderedRange(fromDate, toDate) {
   return fromDate <= toDate ? { from: fromDate, to: toDate } : { from: toDate, to: fromDate };
 }
 
+function formatBillSaleDetail(row) {
+  const taxType = row.tax_type === 'INTERSTATE' ? 'IGST' : 'GST';
+  const saleType = row.billing_tier === 'WHOLESALE' ? 'Wholesale' : 'Retail';
+  const exchange = Number(row.exchange_total) > 0 ? 'Exchange / ' : '';
+  return `${exchange}${taxType} / ${saleType}`;
+}
+
 function formatReportDateTime(value) {
   if (!value) return '-';
   const date = new Date(value);
@@ -847,6 +854,7 @@ export default function ReportsView({ isActive = true, onClose }) {
       'Sale Total': Number(row.sale_total || 0),
       'Exchange Less': Number(row.exchange_total || 0),
       'Net Total': Number(row.grand_total || 0),
+      'Bill Sale Detail': formatBillSaleDetail(row),
       Mode: row.payment_mode || '',
       Counter: row.billing_counter || ''
     })));
@@ -2351,15 +2359,16 @@ export default function ReportsView({ isActive = true, onClose }) {
                 <span>Exchange Less: <strong>{formatMoney(dailyReport.totals.exchangeLess || 0)}</strong></span>
                 <span>Exchange Net: <strong>{formatMoney(dailyReport.totals.exchangeNetTotal || 0)}</strong></span>
                 <span>Net Sales: <strong>{formatMoney(dailyReport.totals.total || 0)}</strong></span>
+                <span>Wholesale Sale: <strong>{formatMoney(dailyReport.totals.wholesaleSales || 0)}</strong></span>
               </section>
               <table className="history-table">
-                <thead><tr><th>Invoice No</th><th>Date</th><th>Time</th><th>Customer</th><th>Phone</th><th>Items</th><th>Taxable</th><th>GST</th><th>Sale Total</th><th>Exchange Less</th><th>Net Total</th><th>Mode</th><th>Counter</th></tr></thead>
+                <thead><tr><th>Invoice No</th><th>Date</th><th>Time</th><th>Customer</th><th>Phone</th><th>Items</th><th>Taxable</th><th>GST</th><th>Sale Total</th><th>Exchange Less</th><th>Net Total</th><th>Bill Sale Detail</th><th>Mode</th><th>Counter</th></tr></thead>
                 <tbody>
-                  {dailyReport.rows.length === 0 ? <tr><td colSpan="13">No invoices found for the selected date, counter, and search.</td></tr> : dailyReport.rows.map((row) => (
-                    <tr key={row.invoice_no}><td className="mono">{row.invoice_no}</td><td>{row.bill_date || '-'}</td><td>{row.bill_time}</td><td>{row.customer_name || 'Walk-in Customer'}</td><td>{row.customer_phone || '-'}</td><td>{row.item_count}</td><td>{formatMoney(row.sub_total)}</td><td>{formatMoney(row.gst_total)}</td><td>{formatMoney(row.sale_total || row.grand_total)}</td><td>{Number(row.exchange_total || 0) > 0 ? <strong>{formatMoney(row.exchange_total)}</strong> : formatMoney(0)}</td><td><strong>{formatMoney(row.grand_total)}</strong></td><td>{row.payment_mode}</td><td>{row.billing_counter}</td></tr>
+                  {dailyReport.rows.length === 0 ? <tr><td colSpan="14">No invoices found for the selected date, counter, and search.</td></tr> : dailyReport.rows.map((row) => (
+                    <tr key={row.invoice_no}><td className="mono">{row.invoice_no}</td><td>{row.bill_date || '-'}</td><td>{row.bill_time}</td><td>{row.customer_name || 'Walk-in Customer'}</td><td>{row.customer_phone || '-'}</td><td>{row.item_count}</td><td>{formatMoney(row.sub_total)}</td><td>{formatMoney(row.gst_total)}</td><td>{formatMoney(row.sale_total || row.grand_total)}</td><td>{Number(row.exchange_total || 0) > 0 ? <strong>{formatMoney(row.exchange_total)}</strong> : formatMoney(0)}</td><td><strong>{formatMoney(row.grand_total)}</strong></td><td>{formatBillSaleDetail(row)}</td><td>{row.payment_mode}</td><td>{row.billing_counter}</td></tr>
                   ))}
                 </tbody>
-                <tfoot><tr><th>Total</th><th></th><th></th><th></th><th></th><th>{dailyReport.totals.itemCount || 0}</th><th>{formatMoney(dailyReport.totals.taxable || 0)}</th><th>{formatMoney(dailyReport.totals.gst || 0)}</th><th>{formatMoney(dailyReport.totals.saleTotal || 0)}</th><th>{formatMoney(dailyReport.totals.exchangeLess || 0)}</th><th>{formatMoney(dailyReport.totals.total || 0)}</th><th></th><th></th></tr></tfoot>
+                <tfoot><tr><th>Total</th><th></th><th></th><th></th><th></th><th>{dailyReport.totals.itemCount || 0}</th><th>{formatMoney(dailyReport.totals.taxable || 0)}</th><th>{formatMoney(dailyReport.totals.gst || 0)}</th><th>{formatMoney(dailyReport.totals.saleTotal || 0)}</th><th>{formatMoney(dailyReport.totals.exchangeLess || 0)}</th><th>{formatMoney(dailyReport.totals.total || 0)}</th><th></th><th></th><th></th></tr></tfoot>
               </table>
               <div className="report-action-row">
                 <button className="primary-button" type="button" onClick={printReport}>Print Report</button>
