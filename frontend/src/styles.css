@@ -6409,6 +6409,15 @@ body.badizo-ping-fail .brand-pulse-dots span:nth-child(3) {
   font-weight: 400;
 }
 
+:is(.counter-handover-view, .printing-a4) .handover-print-sheet :is(tbody td, tfoot th):not(:first-child) {
+  font-size: 1.1em;
+  font-weight: 700;
+}
+
+:is(.counter-handover-view, .printing-a4) .handover-print-balance strong {
+  font-size: 1.1em;
+}
+
 .handover-print-sheet th:nth-child(1),
 .handover-print-sheet td:nth-child(1) {
   width: 11mm;

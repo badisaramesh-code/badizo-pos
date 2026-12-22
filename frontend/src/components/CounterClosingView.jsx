@@ -797,11 +797,13 @@ export default function CounterClosingView({ onClose }) {
       .handover-print-meta > *:last-child, .handover-print-sale-row > *:last-child { border-right: 0; }
       .handover-print-sheet table { width: 100%; border-collapse: collapse; }
       .handover-print-sheet th, .handover-print-sheet td { height: 15px; padding: 1px 3px; border: 1px solid #111; vertical-align: middle; line-height: 1.1; }
-      .handover-print-sheet .handover-details-cell { font-weight: 400; }
+      .handover-print-sheet tbody td:not(:first-child),
+      .handover-print-sheet tfoot th:not(:first-child) { font-size: 11px; font-weight: 700; }
       .handover-print-sheet .handover-negative-difference { color: #d00000; font-weight: 900; }
       .handover-print-sheet th:nth-child(1), .handover-print-sheet td:nth-child(1) { width: 11mm; text-align: center; }
       .handover-print-sheet th:nth-child(4), .handover-print-sheet th:nth-child(5), .handover-print-sheet td:nth-child(4), .handover-print-sheet td:nth-child(5) { width: 25mm; text-align: right; }
       .handover-print-balance { display: flex; flex-direction: column; gap: 3px; padding: 5px; text-align: center; font-size: 11px; }
+      .handover-print-balance strong { font-size: 12px; }
       .handover-signatures { display: grid; grid-template-columns: 1fr 1fr 1fr; margin-top: 10mm; font-size: 11px; }
       @media print { html, body, .print-area, .handover-print-area, .handover-print-sheet { display: block !important; visibility: visible !important; } .handover-print-area *, .handover-print-sheet * { visibility: visible !important; } }
     </style>`;
