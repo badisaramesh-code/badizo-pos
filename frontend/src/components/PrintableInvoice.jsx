@@ -53,6 +53,13 @@ function getTaxBillLabel(invoice) {
     : 'LOCAL GST BILL (CGST + SGST)';
 }
 
+function getBillTypeLabel(invoice) {
+  const taxLabel = getTaxBillLabel(invoice);
+  if (invoice.billingTier === 'WHOLESALE') return `WHL / ${taxLabel}`;
+  if (invoice.billingTier === 'RETAIL') return `RTL / ${taxLabel}`;
+  return taxLabel;
+}
+
 function sanitizeQrText(value, limit = 32) {
   return String(value || '')
     .replace(/[^\x20-\x7E]/g, ' ')
@@ -248,14 +255,14 @@ function StoreHeader({ invoice }) {
 }
 
 function MetaGrid({ invoice }) {
-  const taxBillLabel = getTaxBillLabel(invoice);
+  const billTypeLabel = getBillTypeLabel(invoice);
   return (
     <div className="print-meta-grid">
       <span>INVOICE NO. {invoice.invoiceNo}</span>
       <span>Counter - {invoice.counterLabel || invoice.counterNo}</span>
       <span>Date : {invoice.date}</span>
       <span>Time : {invoice.time}</span>
-      <span>Bill Type : {taxBillLabel}</span>
+      <span>Bill Type : {billTypeLabel}</span>
       <span>Tax : {invoice.taxType === 'INTERSTATE' ? 'IGST' : 'CGST + SGST'}</span>
     </div>
   );
@@ -795,7 +802,7 @@ function A4StoreTitle({ taxBillLabel, pageNo, pageCount }) {
 }
 
 function A4StoreTop({ invoice }) {
-  const taxBillLabel = getTaxBillLabel(invoice);
+  const billTypeLabel = getBillTypeLabel(invoice);
   return (
     <div className="a4-store-top">
       <div className="a4-store-shop">
@@ -816,7 +823,7 @@ function A4StoreTop({ invoice }) {
         <span>payment mode</span><strong>{invoice.paymentMode}</strong>
         <span>Transaction ID</span><strong>{invoice.paymentReference || '-'}</strong>
         <span>Counter</span><strong>{invoice.counterLabel || invoice.counterNo || '-'}</strong>
-        <span>Bill Type</span><strong>{taxBillLabel}</strong>
+        <span>Bill Type</span><strong>{billTypeLabel}</strong>
       </div>
     </div>
   );

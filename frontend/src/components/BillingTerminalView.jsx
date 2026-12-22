@@ -1367,6 +1367,7 @@ export default function BillingTerminalView({ isActive = true }) {
       cashReceived: paymentMode === 'Mixed' ? mixedPaidTotal : toNumber(cashReceived),
       changeReturned: changeDue,
       taxType: BILLING_MODES[billingMode].taxType,
+      billingTier: BILLING_MODES[billingMode].tier,
       itemCount: cart.reduce((sum, item) => sum + toNumber(item.quantity, 1), 0),
       items: cart.map((item) => {
         const unitPrice = getUnitPrice(item, billingMode);
@@ -1521,6 +1522,7 @@ export default function BillingTerminalView({ isActive = true }) {
       cashReceived: toNumber(invoice.cash_received),
       changeReturned: toNumber(invoice.change_returned),
       taxType: invoice.tax_type,
+      billingTier: invoice.billing_tier,
       itemCount: items.reduce((sum, item) => sum + toNumber(item.quantity), 0),
       items,
       exchangeItems: exchangeItemsFromInvoice.map((item) => ({
