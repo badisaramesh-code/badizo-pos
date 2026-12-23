@@ -4,6 +4,7 @@ import {
   exportDailySalesReport,
   fetchBarcodePrintLogs,
   fetchCounterHandoverReport,
+  fetchCustomerPhoneReport,
   fetchDailySalesReport,
   fetchExchangeBillsReport,
   fetchExceptionReport,
@@ -221,6 +222,7 @@ function ReportHeader({ title, onExcel, onJson, onReviewExcel, excelLabel = 'Exp
 }
 
 export default function ReportsView({ isActive = true, onClose }) {
+  const [customerPhones, setCustomerPhones] = useState([]);
   const savedHsnSearch = useMemo(() => readSavedHsnSearch(), []);
   const [activeReport, setActiveReport] = useState('daily');
   const [isReportOpen, setIsReportOpen] = useState(false);
@@ -557,6 +559,11 @@ export default function ReportsView({ isActive = true, onClose }) {
   async function loadSelectedReport(reportKey = activeReport, range = getOrderedRange(fromDate, toDate)) {
     const { from, to } = range;
     switch (reportKey) {
+      case 'customerPhones': {
+        const { rows } = await fetchCustomerPhoneReport();
+        setCustomerPhones(rows);
+        return;
+      }
       case 'hsn': {
         const hsn = await fetchGstHsnReport({ from, to });
         setHsnReport(hsn);
@@ -661,6 +668,7 @@ export default function ReportsView({ isActive = true, onClose }) {
   }
 
   async function loadReports() {
+    if (activeReport === 'customerPhones') return refreshSelectedReport(activeReport);
     setErrorMessage('');
     setIsReportLoading(true);
     const { from, to } = getOrderedRange(fromDate, toDate);
@@ -792,6 +800,7 @@ export default function ReportsView({ isActive = true, onClose }) {
 
   const reportOptions = [
     { key: 'daily', title: 'Daily Sales', note: `${dailyReport.totals.billCount || 0} bills` },
+    { key: 'customerPhones', title: 'Customer Phone Numbers', note: 'All dates' },
     { key: 'hsn', title: 'GST HSN Summary', note: `${hsnReport.rows.length} HSN rows` },
     { key: 'monthly', title: 'Monthly Sales', note: `${monthlyReport.rows.length} months` },
     { key: 'stock', title: 'Stock Report', note: `${stockReport.length} products` },
@@ -1524,6 +1533,30 @@ export default function ReportsView({ isActive = true, onClose }) {
 
   function renderSelectedReport() {
     switch (activeReport) {
+      case 'customerPhones':
+        return (
+          <section className="panel">
+            <ReportHeader
+              title="Customer Phone Numbers"
+              onExcel={customerPhones.length ? () => exportWorkbook('customer_phone_numbers.xlsx', [{
+                name: 'Customers',
+                rows: customerPhones.map(row => ({
+                  'Phone Number': row.phone, 'Customer Name': row.customer_name, 'Bill Count': row.bill_count
+                }))
+              }]) : undefined}
+              onClose={() => setIsReportOpen(false)}
+            />
+            <div className="panel-body form-stack">
+              <p>All dates · {customerPhones.length} unique mobile numbers</p>
+              <table className="history-table">
+                <thead><tr><th>Phone Number</th><th>Customer Name</th><th>Bill Count</th></tr></thead>
+                <tbody>{customerPhones.length ? customerPhones.map(row => (
+                  <tr key={row.phone}><td>{row.phone}</td><td>{row.customer_name}</td><td>{row.bill_count}</td></tr>
+                )) : <tr><td colSpan={3}>No customer mobile numbers found.</td></tr>}</tbody>
+              </table>
+            </div>
+          </section>
+        );
       case 'hsn':
         return (
           <section className="panel">
@@ -2489,6 +2522,7 @@ export default function ReportsView({ isActive = true, onClose }) {
         <div className="report-view-modal">
           <div className="report-view-sticky-toolbar">
             <strong className="report-view-modal-title">{selectedReportOption.title}</strong>
+            {activeReport !== 'customerPhones' && <>
             <label className="report-view-date-field">
               <span>From Date</span>
               <input className="field report-date-input" type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} />
@@ -2500,6 +2534,7 @@ export default function ReportsView({ isActive = true, onClose }) {
             <button className="primary-button" type="button" onClick={() => openSelectedReport(loadReports)} disabled={isReportLoading}>
               {isReportLoading ? 'Loading...' : 'View Dates'}
             </button>
+            </>}
             <button className="close-action-button" type="button" onClick={() => setIsReportOpen(false)}>Close</button>
           </div>
           <div className="report-view-scroll" onClick={(event) => {

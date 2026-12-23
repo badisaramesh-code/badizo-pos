@@ -454,6 +454,11 @@ export async function fetchDashboardReport() {
   return data;
 }
 
+export async function fetchCustomerPhoneReport() {
+  const { data } = await api.get('/reports/customer-phones');
+  return data;
+}
+
 export async function fetchDailySalesReport({ date, from, to, counter = '', search = '' } = {}) {
   const { data } = await api.get('/reports/daily-sales', {
     params: { date, from, to, counter, search }

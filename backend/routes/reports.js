@@ -3,7 +3,7 @@ const router = express.Router();
 const db = require('../config/db');
 const { writeAuditLog } = require('../services/auditService');
 const { authenticate, authorize } = require('../middleware/auth');
-const { csvLine, normalizeDate, todayIso } = require('../utils/formatters');
+const { csvLine, normalizeDate, normalizePhone, todayIso } = require('../utils/formatters');
 const { getFinancialYear, getFinancialYearBounds, getFinancialYearOptions } = require('../services/financialYearService');
 
 function normalizeCounter(value) {
@@ -330,6 +330,41 @@ router.get('/dashboard', authorize('SERVER', 'ADMIN'), async (_req, res) => {
   } catch (err) {
     console.error('Dashboard report failed:', err.message);
     res.status(500).json({ error: 'Unable to load dashboard report.' });
+  }
+});
+
+router.get('/customer-phones', authorize('SERVER', 'ADMIN'), async (_req, res) => {
+  try {
+    const [customers] = await db.query(
+      'SELECT phone, customer_name FROM customers ORDER BY updated_at DESC, id DESC'
+    );
+    const [invoices] = await db.query(
+      `SELECT customer_phone AS phone, customer_name, COUNT(*) AS bill_count
+       FROM invoices
+       WHERE customer_phone IS NOT NULL AND customer_phone <> '' AND invoice_status <> 'CANCELLED'
+       GROUP BY customer_phone, customer_name
+       ORDER BY MAX(created_at) DESC, MAX(id) DESC`
+    );
+    const contacts = new Map();
+    for (const rows of [customers, invoices]) {
+      for (const row of rows) {
+        const digits = String(row.phone || '').replace(/\D/g, '');
+        if (!/^(?:0|91|0091)?[6-9]\d{9}$/.test(digits)) continue;
+        const phone = normalizePhone(digits);
+        const name = String(row.customer_name || '').trim();
+        const hasName = name && !/^walk[\s-]*in(?:\s+customer)?$/i.test(name);
+        const contact = contacts.get(phone) || { phone, customer_name: '', bill_count: 0 };
+        if (!contact.customer_name && hasName) contact.customer_name = name;
+        contact.bill_count += Number(row.bill_count || 0);
+        contacts.set(phone, contact);
+      }
+    }
+    const rows = [...contacts.values()].sort((a, b) => a.phone.localeCompare(b.phone));
+    res.set('Cache-Control', 'no-store');
+    res.json({ rows });
+  } catch (err) {
+    console.error('Customer phone report failed:', err.code || err.name);
+    res.status(500).json({ error: 'Unable to load customer phone numbers.' });
   }
 });
 
