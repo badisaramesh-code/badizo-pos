@@ -16,7 +16,7 @@ function toCustomer(row) {
     loyalty_points: Number(row.loyalty_points || 0),
     total_spent: Number(row.total_spent || 0),
     visit_count: Number(row.visit_count || 0),
-    billing_count: Number(row.billing_count || row.visit_count || 0),
+    billing_count: Number(row.billing_count ?? row.visit_count ?? 0),
     last_invoice_at: row.last_invoice_at || null,
     last_visit_at: row.last_visit_at,
     created_at: row.created_at

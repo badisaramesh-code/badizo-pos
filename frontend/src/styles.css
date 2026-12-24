@@ -1723,6 +1723,90 @@ body.badizo-ping-fail .brand-pulse-dots span:nth-child(3) {
   box-shadow: 0 24px 70px rgba(15, 23, 42, 0.32);
 }
 
+.customer-phone-report-modal {
+  width: min(720px, 96vw);
+}
+
+.customer-phone-report-modal .report-view-scroll > .panel {
+  min-width: 0;
+}
+
+.customer-phone-report-modal .panel-header {
+  flex-wrap: wrap;
+}
+
+@media screen {
+  .customer-phone-report-modal .report-view-sticky-toolbar {
+    padding: 4px 12px;
+  }
+
+  .customer-phone-report-modal .report-view-scroll,
+  .customer-phone-report-modal .report-view-scroll > .panel,
+  .customer-phone-report-modal .panel-body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .customer-phone-report-modal .panel-header {
+    flex: 0 0 auto;
+    padding: 6px 12px;
+  }
+
+  .customer-phone-report-modal .panel-body {
+    gap: 6px;
+    padding: 8px 12px;
+  }
+
+  .customer-phone-report-modal .customer-phone-table-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .customer-phone-report-modal .customer-phone-report-table thead th {
+    top: 0;
+    padding-block: 4px;
+  }
+}
+
+.customer-phone-report-count {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.customer-phone-report-count strong {
+  margin-left: 6px;
+  font-size: 20px;
+}
+
+.customer-phone-report-table {
+  table-layout: fixed;
+}
+
+.customer-phone-report-table :is(th, td):first-child { width: 10%; text-align: center; }
+.customer-phone-report-table :is(th, td):nth-child(2) { width: 25%; }
+.customer-phone-report-table :is(th, td):last-child { width: 23%; text-align: right; }
+.customer-phone-report-table :is(th, td) { overflow-wrap: anywhere; }
+.customer-phone-sort { display: inline-flex; gap: 2px; margin-left: 4px; }
+.customer-phone-sort button {
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  padding: 1px 3px;
+  font-size: 10px;
+  cursor: pointer;
+}
+.customer-phone-sort button:is(:hover, [aria-pressed="true"]) { border-color: currentColor; }
+
+@media print {
+  .customer-phone-sort { display: none; }
+  .customer-phone-report-table tr { break-inside: avoid; }
+}
+
 .report-view-sticky-toolbar {
   position: sticky;
   top: 0;

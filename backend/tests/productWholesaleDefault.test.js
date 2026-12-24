@@ -21,6 +21,23 @@ require.cache[require.resolve('../services/auditService')] = { exports: { writeA
 const router = require('../routes/products');
 const save = router.stack.find((layer) => layer.route?.path === '/save').route.stack.at(-1).handle;
 
+test('product save rejects appended barcode digits before any database write', async () => {
+  queries = [];
+  const body = {
+    original_barcode: '89100100', barcode: '8910010020', product_name: 'TEST PRODUCT',
+    hsn_code: '08021200', gst_percent: 5, unit_type: 'Kg', mrp: 3000, sale_price: 2900,
+    purchase_unit_size: 1, purchase_price: 2500, stock_qty: 0, min_stock_alert: 10
+  };
+  const response = {
+    status(code) { this.statusCode = code; return this; },
+    json(data) { this.body = data; return this; }
+  };
+  await save({ body, user: { username: 'server' } }, response);
+  assert.equal(response.statusCode, 400);
+  assert.match(response.body.error, /saved product barcode cannot be changed/);
+  assert.deepEqual(queries, []);
+});
+
 for (const wholesale of [undefined, null, '', '  ', '2750.00', '0']) {
   test(`product save uses retail only for an omitted wholesale price (${JSON.stringify(wholesale)})`, async () => {
     queries = [];

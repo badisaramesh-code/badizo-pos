@@ -205,7 +205,7 @@ function getReportNumber(value) {
   return Number.isFinite(number) ? number : 0;
 }
 
-function ReportHeader({ title, onExcel, onJson, onReviewExcel, excelLabel = 'Export Excel', onPdf, onClose }) {
+function ReportHeader({ title, onExcel, onJson, onReviewExcel, excelLabel = 'Export Excel', pdfLabel = 'Export PDF', onPdf, onClose }) {
   return (
     <div className="panel-header green">
       <h2 className="panel-title">{title}</h2>
@@ -214,7 +214,7 @@ function ReportHeader({ title, onExcel, onJson, onReviewExcel, excelLabel = 'Exp
         <button className="header-print-button" type="button" onClick={onExcel}>{excelLabel}</button>
         {onJson && <button className="header-print-button" type="button" onClick={onJson}>GSTR-1 JSON (Validate Before Filing)</button>}
         {onReviewExcel && <button className="header-print-button" type="button" onClick={onReviewExcel}>GST Review Excel</button>}
-        <button className="header-print-button" type="button" onClick={onPdf}>Export PDF</button>
+        <button className="header-print-button" type="button" onClick={onPdf}>{pdfLabel}</button>
         {onClose && <button className="close-action-button" type="button" onClick={onClose}>Close</button>}
       </div>
     </div>
@@ -223,6 +223,12 @@ function ReportHeader({ title, onExcel, onJson, onReviewExcel, excelLabel = 'Exp
 
 export default function ReportsView({ isActive = true, onClose }) {
   const [customerPhones, setCustomerPhones] = useState([]);
+  const [customerPhoneSort, setCustomerPhoneSort] = useState(null);
+  const sortedCustomerPhones = useMemo(() => {
+    if (!customerPhoneSort) return customerPhones;
+    const direction = customerPhoneSort === 'ascending' ? 1 : -1;
+    return [...customerPhones].sort((a, b) => direction * (a.bill_count - b.bill_count) || a.phone.localeCompare(b.phone));
+  }, [customerPhones, customerPhoneSort]);
   const savedHsnSearch = useMemo(() => readSavedHsnSearch(), []);
   const [activeReport, setActiveReport] = useState('daily');
   const [isReportOpen, setIsReportOpen] = useState(false);
@@ -752,7 +758,12 @@ export default function ReportsView({ isActive = true, onClose }) {
   function exportPdf() {
     printReport();
   }
-  async function exportQuotationsPdf() {
+  function exportQuotationsPdf() {
+    const { from, to } = getOrderedRange(fromDate, toDate);
+    return exportReportA4Pdf(`Badizo Quotation Report ${from} to ${to}`, `BADIZO-QUOTATION-REPORT-${from}-TO-${to}`);
+  }
+
+  async function exportReportA4Pdf(title, filename) {
     const reportPanel = document.querySelector('.report-view-scroll > .panel');
     const savePdf = window.badizoDesktop?.saveA4PdfHtml;
 
@@ -765,12 +776,11 @@ export default function ReportsView({ isActive = true, onClose }) {
     const styleMarkup = Array.from(document.querySelectorAll('style, link[rel="stylesheet"]'))
       .map((node) => node.outerHTML)
       .join('\n');
-    const { from, to } = getOrderedRange(fromDate, toDate);
     const html = `<!doctype html>
 <html class="printing-reports">
 <head>
   <meta charset="utf-8" />
-  <title>Badizo Quotation Report ${from} to ${to}</title>
+  <title>${title}</title>
   <base href="${window.location.origin}/" />
   ${styleMarkup}
   <style>
@@ -786,10 +796,10 @@ export default function ReportsView({ isActive = true, onClose }) {
       setErrorMessage('');
       await savePdf({
         html,
-        filename: `BADIZO-QUOTATION-REPORT-${from}-TO-${to}`
+        filename
       });
     } catch (err) {
-      setErrorMessage(err?.message || 'Unable to export quotation report PDF.');
+      setErrorMessage(err?.message || 'Unable to export report PDF.');
     }
   }
 
@@ -1540,20 +1550,30 @@ export default function ReportsView({ isActive = true, onClose }) {
               title="Customer Phone Numbers"
               onExcel={customerPhones.length ? () => exportWorkbook('customer_phone_numbers.xlsx', [{
                 name: 'Customers',
-                rows: customerPhones.map(row => ({
-                  'Phone Number': row.phone, 'Customer Name': row.customer_name, 'Bill Count': row.bill_count
+                rows: sortedCustomerPhones.map((row, index) => ({
+                  'S.No': index + 1, 'Phone Number': row.phone, 'Customer Name': row.customer_name, 'Bill Count': row.bill_count
                 }))
               }]) : undefined}
+              pdfLabel="A4 PDF"
+              onPdf={() => exportReportA4Pdf('Customer Phone Numbers', 'BADIZO-CUSTOMER-PHONE-NUMBERS')}
               onClose={() => setIsReportOpen(false)}
             />
             <div className="panel-body form-stack">
-              <p>All dates · {customerPhones.length} unique mobile numbers</p>
-              <table className="history-table">
-                <thead><tr><th>Phone Number</th><th>Customer Name</th><th>Bill Count</th></tr></thead>
-                <tbody>{customerPhones.length ? customerPhones.map(row => (
-                  <tr key={row.phone}><td>{row.phone}</td><td>{row.customer_name}</td><td>{row.bill_count}</td></tr>
-                )) : <tr><td colSpan={3}>No customer mobile numbers found.</td></tr>}</tbody>
+              <div className="customer-phone-report-count">Total unique mobile numbers <strong>{customerPhones.length.toLocaleString('en-IN')}</strong></div>
+              <div className="customer-phone-table-scroll">
+              <table className="history-table customer-phone-report-table">
+                <thead><tr><th scope="col">S.No</th><th scope="col">Phone Number</th><th scope="col">Customer Name</th><th scope="col" aria-sort={customerPhoneSort || 'none'}>
+                  Bill Count
+                  <span className="customer-phone-sort">
+                    <button type="button" title="Low to high" aria-label="Sort bill count low to high" aria-pressed={customerPhoneSort === 'ascending'} onClick={() => setCustomerPhoneSort('ascending')}>▲</button>
+                    <button type="button" title="High to low" aria-label="Sort bill count high to low" aria-pressed={customerPhoneSort === 'descending'} onClick={() => setCustomerPhoneSort('descending')}>▼</button>
+                  </span>
+                </th></tr></thead>
+                <tbody>{sortedCustomerPhones.length ? sortedCustomerPhones.map((row, index) => (
+                  <tr key={row.phone}><td>{index + 1}</td><td>{row.phone}</td><td>{row.customer_name}</td><td>{row.bill_count}</td></tr>
+                )) : <tr><td colSpan={4}>No customer mobile numbers found.</td></tr>}</tbody>
               </table>
+              </div>
             </div>
           </section>
         );
@@ -2519,7 +2539,7 @@ export default function ReportsView({ isActive = true, onClose }) {
           if (event.target === event.currentTarget) setIsReportOpen(false);
         }}
       >
-        <div className="report-view-modal">
+        <div className={`report-view-modal${activeReport === 'customerPhones' ? ' customer-phone-report-modal' : ''}`}>
           <div className="report-view-sticky-toolbar">
             <strong className="report-view-modal-title">{selectedReportOption.title}</strong>
             {activeReport !== 'customerPhones' && <>

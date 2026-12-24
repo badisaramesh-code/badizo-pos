@@ -623,8 +623,7 @@ export default function InventoryDashboardView({ isActive = false, navigationKey
         return;
       }
       input.focus({ preventScroll: true });
-      const caretPosition = input.value.length;
-      input.setSelectionRange?.(caretPosition, caretPosition);
+      input.select();
       if (document.activeElement !== input && remaining > 1) {
         window.setTimeout(() => focusAttempt(remaining - 1), 60);
       }
@@ -1341,6 +1340,7 @@ export default function InventoryDashboardView({ isActive = false, navigationKey
               autoFocus
               className="field"
               value={form.barcode}
+              readOnly={Boolean(form.original_barcode)}
               onChange={(event) => updateField('barcode', event.target.value.toUpperCase())}
               onBlur={() => loadProductByBarcodeForEdit(productNameRef)}
               onKeyDown={barcodeLookupOnEnter}

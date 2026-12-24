@@ -3322,6 +3322,9 @@ router.post('/save', authenticate, authorize('SERVER', 'ADMIN'), async (req, res
     if (!finalProductCode) finalProductCode = null;
 
     const originalBarcode = String(original_barcode || '').trim().toUpperCase();
+    if (originalBarcode && finalBarcode !== originalBarcode) {
+      return res.status(400).json({ error: 'A saved product barcode cannot be changed.' });
+    }
     const saveValues = [
       finalProductCode,
       finalBarcode,
@@ -3373,101 +3376,49 @@ router.post('/save', authenticate, authorize('SERVER', 'ADMIN'), async (req, res
       }
     }
 
-    if (originalBarcode && originalBarcode !== finalBarcode) {
-      const [barcodeConflicts] = await executor.query(
-        'SELECT barcode FROM products WHERE barcode = ? LIMIT 1',
-        [finalBarcode]
-      );
-      if (barcodeConflicts.length) {
-        return res.status(409).json({ error: 'Another product already uses this barcode.' });
-      }
+    await executor.query(
+      `INSERT INTO products
+       (product_code, barcode, product_name, alias_names, hsn_code, gst_percent, unit_type, pack_measure, purchase_unit_type, purchase_unit_size, mrp, purchase_price, sale_price, wholesale_price, qty_3_price, qty_6_price, qty_12_price,
+        discount_type, discount_value, bulk_discount_value, is_free_item, free_promo_enabled, free_promo_name, free_promo_qty_per_sale,
+        free_promo_total_qty, free_promo_remaining_qty, stock_qty, min_stock_alert, default_batch_no, default_mfd_date, default_expiry_date)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         product_code = VALUES(product_code),
+         product_name = VALUES(product_name),
+         alias_names = VALUES(alias_names),
+         hsn_code = VALUES(hsn_code),
+         gst_percent = VALUES(gst_percent),
+         unit_type = VALUES(unit_type),
+         pack_measure = VALUES(pack_measure),
+         purchase_unit_type = VALUES(purchase_unit_type),
+         purchase_unit_size = VALUES(purchase_unit_size),
+         mrp = VALUES(mrp),
+         purchase_price = VALUES(purchase_price),
+         sale_price = VALUES(sale_price),
+         wholesale_price = VALUES(wholesale_price),
+         qty_3_price = VALUES(qty_3_price),
+         qty_6_price = VALUES(qty_6_price),
+         qty_12_price = VALUES(qty_12_price),
+         discount_type = VALUES(discount_type),
+         discount_value = VALUES(discount_value),
+         bulk_discount_value = VALUES(bulk_discount_value),
+         is_free_item = VALUES(is_free_item),
+         free_promo_enabled = VALUES(free_promo_enabled),
+         free_promo_name = VALUES(free_promo_name),
+         free_promo_qty_per_sale = VALUES(free_promo_qty_per_sale),
+         free_promo_total_qty = VALUES(free_promo_total_qty),
+         free_promo_remaining_qty = VALUES(free_promo_remaining_qty),
+         stock_qty = VALUES(stock_qty),
+         min_stock_alert = VALUES(min_stock_alert),
+         default_batch_no = VALUES(default_batch_no),
+         default_mfd_date = VALUES(default_mfd_date),
+         default_expiry_date = VALUES(default_expiry_date),
+         updated_at = CURRENT_TIMESTAMP`,
+      saveValues
+    );
 
-      const [updateResult] = await executor.query(
-        `UPDATE products
-         SET product_code = ?,
-             barcode = ?,
-             product_name = ?,
-             alias_names = ?,
-             hsn_code = ?,
-             gst_percent = ?,
-             unit_type = ?,
-             pack_measure = ?,
-             purchase_unit_type = ?,
-             purchase_unit_size = ?,
-             mrp = ?,
-             purchase_price = ?,
-             sale_price = ?,
-             wholesale_price = ?,
-             qty_3_price = ?,
-             qty_6_price = ?,
-             qty_12_price = ?,
-             discount_type = ?,
-             discount_value = ?,
-             bulk_discount_value = ?,
-             is_free_item = ?,
-             free_promo_enabled = ?,
-             free_promo_name = ?,
-             free_promo_qty_per_sale = ?,
-             free_promo_total_qty = ?,
-             free_promo_remaining_qty = ?,
-             stock_qty = ?,
-             min_stock_alert = ?,
-             default_batch_no = ?,
-             default_mfd_date = ?,
-             default_expiry_date = ?,
-             updated_at = CURRENT_TIMESTAMP
-         WHERE barcode = ?`,
-        [...saveValues, originalBarcode]
-      );
-
-      if (!updateResult.affectedRows) {
-        return res.status(404).json({ error: 'Original product was not found. Refresh products and try again.' });
-      }
-    } else {
-      await executor.query(
-        `INSERT INTO products
-         (product_code, barcode, product_name, alias_names, hsn_code, gst_percent, unit_type, pack_measure, purchase_unit_type, purchase_unit_size, mrp, purchase_price, sale_price, wholesale_price, qty_3_price, qty_6_price, qty_12_price,
-          discount_type, discount_value, bulk_discount_value, is_free_item, free_promo_enabled, free_promo_name, free_promo_qty_per_sale,
-          free_promo_total_qty, free_promo_remaining_qty, stock_qty, min_stock_alert, default_batch_no, default_mfd_date, default_expiry_date)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE
-           product_code = VALUES(product_code),
-           product_name = VALUES(product_name),
-           alias_names = VALUES(alias_names),
-           hsn_code = VALUES(hsn_code),
-           gst_percent = VALUES(gst_percent),
-           unit_type = VALUES(unit_type),
-           pack_measure = VALUES(pack_measure),
-           purchase_unit_type = VALUES(purchase_unit_type),
-           purchase_unit_size = VALUES(purchase_unit_size),
-           mrp = VALUES(mrp),
-           purchase_price = VALUES(purchase_price),
-           sale_price = VALUES(sale_price),
-           wholesale_price = VALUES(wholesale_price),
-           qty_3_price = VALUES(qty_3_price),
-           qty_6_price = VALUES(qty_6_price),
-           qty_12_price = VALUES(qty_12_price),
-           discount_type = VALUES(discount_type),
-           discount_value = VALUES(discount_value),
-           bulk_discount_value = VALUES(bulk_discount_value),
-           is_free_item = VALUES(is_free_item),
-           free_promo_enabled = VALUES(free_promo_enabled),
-           free_promo_name = VALUES(free_promo_name),
-           free_promo_qty_per_sale = VALUES(free_promo_qty_per_sale),
-           free_promo_total_qty = VALUES(free_promo_total_qty),
-           free_promo_remaining_qty = VALUES(free_promo_remaining_qty),
-           stock_qty = VALUES(stock_qty),
-           min_stock_alert = VALUES(min_stock_alert),
-           default_batch_no = VALUES(default_batch_no),
-           default_mfd_date = VALUES(default_mfd_date),
-           default_expiry_date = VALUES(default_expiry_date),
-           updated_at = CURRENT_TIMESTAMP`,
-        saveValues
-      );
-    }
-
-    // Verify this field independently so a product save cannot report success
-    // while the wholesale price remains unchanged in the products table.
+  // Verify this field independently so a product save cannot report success
+  // while the wholesale price remains unchanged in the products table.
     await executor.query(
       'UPDATE products SET wholesale_price = ? WHERE barcode = ?',
       [values.wholesalePrice, finalBarcode]

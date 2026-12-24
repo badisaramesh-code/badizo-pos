@@ -1640,20 +1640,47 @@ export default function BillingTerminalView({ isActive = true }) {
     try {
       const customer = await lookupCustomer(customerPhone)
         .catch(() => matchCustomerFromPreviousBill({ phone: customerPhone }));
-      setLoyaltyCustomer(customer);
-      setCustomerName(customer.customer_name || customerName);
-      setCustomerAddress(customer.address || customerAddress);
-      setCustomerRemarks(customer.remarks || '');
-      setCustomerGstin(customer.gstin || customerGstin);
-      setUseLoyaltyPoints(false);
-      setLoyaltyRedeemPoints('');
-      setStatusMessage(`Customer loaded. Bills: ${customer.billing_count || customer.visit_count || 0}. Points: ${customer.loyalty_points || 0}`);
+      if (customerPhoneRef.current?.value !== customerPhone) return;
+      selectCustomerSuggestion(customer);
+      setStatusMessage(`Customer loaded. Bills: ${customer.billing_count ?? customer.visit_count ?? 0}. Points: ${customer.loyalty_points || 0}`);
     } catch (err) {
+      if (customerPhoneRef.current?.value !== customerPhone) return;
       setLoyaltyCustomer(null);
       setUseLoyaltyPoints(false);
       setLoyaltyRedeemPoints('');
       setStatusMessage('New loyalty customer. Complete bill or save customer to start points.');
     }
+  }
+
+  async function handleCustomerLookupEnter(event, field) {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    const input = event.currentTarget;
+    const inputValue = input.value;
+    const nextField = field === 'phone' ? customerGstinRef : customerPhoneRef;
+    if (field === 'phone') {
+      if (inputValue.replace(/\D/g, '').length >= 10) await handleCustomerLookup();
+    } else if (inputValue.trim().length >= 3 && !/^walk[\s-]*in(?: customer)?$/i.test(inputValue.trim())) {
+      try {
+        const name = inputValue.trim();
+        const matches = (await fetchCustomers(name)).filter(customer =>
+          customer.customer_name?.trim().toLowerCase() === name.toLowerCase()
+        );
+        if (input.value !== inputValue || document.activeElement !== input) return;
+        if (matches.length > 1) {
+          setCustomerSuggestions(matches);
+          setIsCustomerLookupOpen(true);
+          return;
+        }
+        const customer = matches[0] || await matchCustomerFromPreviousBill({ name });
+        if (input.value !== inputValue || document.activeElement !== input) return;
+        selectCustomerSuggestion(customer);
+      } catch (err) {
+        if (input.value !== inputValue || document.activeElement !== input) return;
+        if (err.response?.status !== 404) setErrorMessage('Unable to look up customer details.');
+      }
+    }
+    if (document.activeElement === input) focusInput(nextField);
   }
 
   function selectCustomerSuggestion(customer) {
@@ -5943,7 +5970,7 @@ export default function BillingTerminalView({ isActive = true }) {
             <h2 className="panel-title">Customer</h2>
             <span className="status-chip">
               {loyaltyCustomer
-                ? `${loyaltyCustomer.billing_count || loyaltyCustomer.visit_count || 0} bills`
+                ? `${loyaltyCustomer.billing_count ?? loyaltyCustomer.visit_count ?? 0} bills`
                 : shopSettings.loyalty_enabled ? 'Walk-in' : 'Visits'}
             </span>
           </div>
@@ -5951,7 +5978,7 @@ export default function BillingTerminalView({ isActive = true }) {
             <div className="billing-loyalty-inline">
               <span>
                 {loyaltyCustomer
-                  ? `Visits: ${loyaltyCustomer.billing_count || loyaltyCustomer.visit_count || 0} | Loyalty: ${shopSettings.loyalty_enabled ? `${loyaltyCustomer.loyalty_points} pts` : 'Off'}`
+                  ? `Loyalty: ${shopSettings.loyalty_enabled ? `${loyaltyCustomer.loyalty_points} pts` : 'Off'}`
                   : `Loyalty: ${shopSettings.loyalty_enabled ? 'None' : 'Off'}`}
               </span>
               <button className="secondary-button" onClick={handleCustomerLookup}>Lookup</button>
@@ -5959,7 +5986,7 @@ export default function BillingTerminalView({ isActive = true }) {
             </div>
             {loyaltyCustomer && (
               <div className="customer-loyalty-summary">
-                <span>Bills: <strong>{loyaltyCustomer.billing_count || loyaltyCustomer.visit_count || 0}</strong></span>
+                <span>Visits (bills): <strong>{loyaltyCustomer.billing_count ?? loyaltyCustomer.visit_count ?? 0}</strong></span>
                 <span>Spent: <strong>{formatMoney(loyaltyCustomer.total_spent || 0)}</strong></span>
                 <span>Last: <strong>{loyaltyCustomer.last_invoice_at ? new Date(loyaltyCustomer.last_invoice_at).toLocaleDateString('en-IN') : '-'}</strong></span>
               </div>
@@ -6004,7 +6031,7 @@ export default function BillingTerminalView({ isActive = true }) {
                   if (customerSuggestions.length) setIsCustomerLookupOpen(true);
                 }}
                 onBlur={() => setTimeout(() => setIsCustomerLookupOpen(false), 180)}
-                onKeyDown={(event) => handleCustomerFieldEnter(event, customerPhoneRef)}
+                onKeyDown={(event) => handleCustomerLookupEnter(event, 'name')}
                 placeholder={isBusinessBillingMode(billingMode) ? 'Company name' : 'Customer name'}
               />
               {isCustomerLookupOpen && (
@@ -6021,6 +6048,7 @@ export default function BillingTerminalView({ isActive = true }) {
                       <strong>{match.customer_name}</strong>
                       <span>Phone: {match.phone || '-'}</span>
                       <span>GST: {match.gstin || '-'}</span>
+                      <span>Bills: {match.billing_count ?? match.visit_count ?? 0}</span>
                     </button>
                   ))}
                 </div>
@@ -6038,7 +6066,7 @@ export default function BillingTerminalView({ isActive = true }) {
                   setUseLoyaltyPoints(false);
                   setLoyaltyRedeemPoints('');
                 }}
-                onKeyDown={(event) => handleCustomerFieldEnter(event, customerGstinRef)}
+                onKeyDown={(event) => handleCustomerLookupEnter(event, 'phone')}
                 placeholder="10 digit phone or NO"
               />
             </label>

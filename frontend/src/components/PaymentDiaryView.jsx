@@ -121,10 +121,41 @@ function DiaryHistory({row,onClose,onChanged}) {
   </section></div>;
 }
 
+async function exportReminderPdf(rows, day) {
+  const [{ jsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
+  const pdf = new jsPDF({ format: 'a4' });
+  const money = value => amount(value).replace('₹', '');
+  const paidCount = rows.filter(row => Number(row.pending_amount) <= 0).length;
+  const balance = rows.reduce((sum, row) => sum + Number(row.pending_amount || 0), 0);
+  pdf.setFontSize(15);
+  pdf.text("Today's Local / Non-Local payments", 12, 16);
+  pdf.setFontSize(10);
+  pdf.text(`${reportDate(day)}  |  ${rows.length} bills  |  ${paidCount} paid  |  ${rows.length - paidCount} pending`, 12, 23);
+  pdf.text(`Pending balance: Rs. ${money(balance)}`, 12, 29);
+  autoTable(pdf, {
+    startY: 34,
+    margin: { left: 12, right: 12 },
+    head: [['Account / bill', 'Due date', 'Amount', 'Paid', 'Less', 'Pending', 'Status']],
+    body: groupDiaryBills(rows).flatMap(group => group.rows.map(row => [
+      `${row.account_name}\n${row.account_scope === 'LOCAL' ? 'Local' : 'Non-Local'} / ${row.bill_no}\nBill date: ${reportDate(row.bill_date)}`,
+      reportDate(row.due_date), money(row.amount), money(row.paid_amount),
+      money(row.discount_amount), money(row.pending_amount),
+      Number(row.pending_amount) <= 0 ? 'Paid' : Number(row.paid_amount) > 0 ? 'Part paid' : 'Pending'
+    ])),
+    styles: { fontSize: 8, overflow: 'linebreak' },
+    headStyles: { fillColor: [46, 125, 50] },
+    columnStyles: { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } },
+    rowPageBreak: 'avoid'
+  });
+  pdf.save(`BADIZO-PAYMENT-REMINDERS-${day}.pdf`);
+}
+
 export function PaymentDiaryReminder({user,onOpenDiary,loginSession=''}) {
   const allowed=['SERVER','ADMIN'].includes(user?.role);
   const [rows,setRows]=useState([]),[visible,setVisible]=useState(false),[payment,setPayment]=useState(null);
   const [refreshError,setRefreshError]=useState('');
+  const [pdfError,setPdfError]=useState('');
+  const [exportingPdf,setExportingPdf]=useState(false);
   const loadVersion=useRef(0);
   const minimized=useRef(false);
   const dayKey=()=>`badizo_diary_reminder_${user?.username}_${todayIso()}_${loginSession}`;
@@ -144,9 +175,21 @@ export function PaymentDiaryReminder({user,onOpenDiary,loginSession=''}) {
   useEffect(()=>{if(!allowed)return;load();const timer=setInterval(()=>load(),60000);const update=()=>load();window.addEventListener('badizo-local-diary-updated',update);return()=>{loadVersion.current++;clearInterval(timer);window.removeEventListener('badizo-local-diary-updated',update);};},[allowed,load]);
   if(!allowed)return null;
   const close=()=>{sessionStorage.setItem(dayKey(),'dismissed');setVisible(false);};
-  return <>{!visible&&!payment&&rows.length>0&&minimized.current&&<button style={{position:'fixed',bottom:18,right:18,zIndex:1200}} onClick={()=>{minimized.current=false;setVisible(true);}}>Today's payments ({rows.length}) · Restore</button>}{visible&&!payment&&<div className="diary-overlay"><section className="diary-dialog diary-dialog-wide" style={{borderTop:'6px solid #2e7d32'}} role="dialog" aria-modal="true" aria-labelledby="diary-reminder-title"><div style={{float:'right',display:'flex',gap:8}}><button type="button" onClick={()=>load(true)}>Refresh</button><button aria-label="Minimize payment reminder" onClick={()=>{minimized.current=true;setVisible(false);}}>− Minimize</button></div><p style={{margin:'0 0 8px',fontWeight:700,color:'#216331'}}><time dateTime={todayIso()}>{reportDate(todayIso())}</time></p><h2 id="diary-reminder-title">Today's Local / Non-Local payments</h2><p>{rows.length} bills · {rows.filter(row=>Number(row.pending_amount)<=0).length} paid · {rows.filter(row=>Number(row.pending_amount)>0).length} pending · Balance <strong>{amount(rows.reduce((sum,row)=>sum+Number(row.pending_amount||0),0))}</strong></p>
+  async function downloadPdf() {
+    setPdfError('');
+    setExportingPdf(true);
+    try {
+      await exportReminderPdf(rows, todayIso());
+    } catch {
+      setPdfError('Could not export the payment reminder PDF.');
+    } finally {
+      setExportingPdf(false);
+    }
+  }
+  return <>{!visible&&!payment&&rows.length>0&&minimized.current&&<button style={{position:'fixed',bottom:18,right:18,zIndex:1200}} onClick={()=>{minimized.current=false;setVisible(true);}}>Today's payments ({rows.length}) · Restore</button>}{visible&&!payment&&<div className="diary-overlay"><section className="diary-dialog diary-dialog-wide" style={{borderTop:'6px solid #2e7d32'}} role="dialog" aria-modal="true" aria-labelledby="diary-reminder-title"><div style={{float:'right',display:'flex',gap:8}}><button type="button" onClick={()=>load(true)}>Refresh</button><button type="button" onClick={downloadPdf} disabled={exportingPdf || !rows.length}>{exportingPdf ? 'Preparing…' : 'A4 PDF'}</button><button aria-label="Minimize payment reminder" onClick={()=>{minimized.current=true;setVisible(false);}}>− Minimize</button></div><p style={{margin:'0 0 8px',fontWeight:700,color:'#216331'}}><time dateTime={todayIso()}>{reportDate(todayIso())}</time></p><h2 id="diary-reminder-title">Today's Local / Non-Local payments</h2><p>{rows.length} bills · {rows.filter(row=>Number(row.pending_amount)<=0).length} paid · {rows.filter(row=>Number(row.pending_amount)>0).length} pending · Balance <strong>{amount(rows.reduce((sum,row)=>sum+Number(row.pending_amount||0),0))}</strong></p>
     <div className="diary-table-wrap"><table><thead><tr><th>Account / bill</th><th>Due date</th><th>Pending / status</th><th>Action</th></tr></thead><tbody>{groupDiaryBills(rows).map(group=><React.Fragment key={group.key}><DiaryGroupHeading group={group} columns={4}/>{group.rows.map(row=><tr key={row.id}><td><strong>{row.account_name}</strong><small>{row.account_scope==='LOCAL'?'Local':'Non-Local'} · {row.bill_no}</small><small>Bill {row.bill_date} · Amount {amount(row.amount)}</small></td><td>{row.reminder_date||row.due_date}{row.reminder_date&&row.reminder_date!==row.due_date&&<small>Sunday due {row.due_date} · reminding Saturday</small>}{Number(row.pending_amount)>0?((row.reminder_date||row.due_date)<todayIso()?' · OVERDUE':(row.reminder_date||row.due_date)===todayIso()?' · DUE TODAY':' · UPCOMING'):' · PAID'}</td><td><strong>{amount(row.pending_amount)}</strong><small>{Number(row.pending_amount)<=0?'PAID':Number(row.paid_amount)>0?'PART PAID · Balance pending':'UNPAID'}</small>{Number(row.paid_amount)>0&&<small>Paid {amount(row.paid_amount)} · Less {amount(row.discount_amount)}</small>}</td><td>{Number(row.pending_amount)>0?<button className="diary-payment-pending" onClick={()=>setPayment(row)}>Record payment</button>:<button className="diary-payment-ok" disabled>✓ Payment OK</button>}</td></tr>)}</React.Fragment>)}</tbody></table></div>
     {refreshError&&<p className="form-error" role="alert">{refreshError}</p>}
+    {pdfError&&<p className="form-error" role="alert">{pdfError}</p>}
     <div className="diary-actions"><button onClick={close}>Close for today</button><button className="primary-button" onClick={()=>{close();onOpenDiary();}}>Open Payment Diary</button></div><small>Shows bills due today or earlier with a pending balance. Overdue balances continue to appear each day until paid. Closing does not mark bills paid.</small>
   </section></div>}{payment&&<DiaryPaymentDialog row={payment} onClose={()=>setPayment(null)} onSaved={()=>{setPayment(null);load(true);}}/>}</>;
 }
