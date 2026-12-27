@@ -223,6 +223,7 @@ function ReportHeader({ title, onExcel, onJson, onReviewExcel, excelLabel = 'Exp
 
 export default function ReportsView({ isActive = true, onClose }) {
   const [customerPhones, setCustomerPhones] = useState([]);
+  const [customerPhoneRange, setCustomerPhoneRange] = useState(null);
   const [customerPhoneSort, setCustomerPhoneSort] = useState(null);
   const sortedCustomerPhones = useMemo(() => {
     if (!customerPhoneSort) return customerPhones;
@@ -563,11 +564,12 @@ export default function ReportsView({ isActive = true, onClose }) {
   }
 
   async function loadSelectedReport(reportKey = activeReport, range = getOrderedRange(fromDate, toDate)) {
-    const { from, to } = range;
+    const { from, to } = range || {};
     switch (reportKey) {
       case 'customerPhones': {
-        const { rows } = await fetchCustomerPhoneReport();
+        const { rows, from: appliedFrom, to: appliedTo } = await fetchCustomerPhoneReport(range);
         setCustomerPhones(rows);
+        setCustomerPhoneRange(appliedFrom && appliedTo ? { from: appliedFrom, to: appliedTo } : null);
         return;
       }
       case 'hsn': {
@@ -661,11 +663,11 @@ export default function ReportsView({ isActive = true, onClose }) {
     }
   }
 
-  async function refreshSelectedReport(reportKey = activeReport) {
+  async function refreshSelectedReport(reportKey = activeReport, range) {
     setErrorMessage('');
     setIsReportLoading(true);
     try {
-      await loadSelectedReport(reportKey);
+      await loadSelectedReport(reportKey, range);
     } catch (err) {
       setErrorMessage(err.response?.data?.error || 'Unable to load selected report.');
     } finally {
@@ -810,7 +812,7 @@ export default function ReportsView({ isActive = true, onClose }) {
 
   const reportOptions = [
     { key: 'daily', title: 'Daily Sales', note: `${dailyReport.totals.billCount || 0} bills` },
-    { key: 'customerPhones', title: 'Customer Phone Numbers', note: 'All dates' },
+    { key: 'customerPhones', title: 'Customer Phone Numbers', note: 'By bill date' },
     { key: 'hsn', title: 'GST HSN Summary', note: `${hsnReport.rows.length} HSN rows` },
     { key: 'monthly', title: 'Monthly Sales', note: `${monthlyReport.rows.length} months` },
     { key: 'stock', title: 'Stock Report', note: `${stockReport.length} products` },
@@ -1548,7 +1550,7 @@ export default function ReportsView({ isActive = true, onClose }) {
           <section className="panel">
             <ReportHeader
               title="Customer Phone Numbers"
-              onExcel={customerPhones.length ? () => exportWorkbook('customer_phone_numbers.xlsx', [{
+              onExcel={customerPhones.length ? () => exportWorkbook(customerPhoneRange ? reportFileName('customer_phone_numbers', customerPhoneRange.from, customerPhoneRange.to) : 'customer_phone_numbers.xlsx', [{
                 name: 'Customers',
                 rows: sortedCustomerPhones.map((row, index) => ({
                   'S.No': index + 1, 'Phone Number': row.phone, 'Customer Name': row.customer_name, 'Bill Count': row.bill_count
@@ -1560,6 +1562,7 @@ export default function ReportsView({ isActive = true, onClose }) {
             />
             <div className="panel-body form-stack">
               <div className="customer-phone-report-count">Total unique mobile numbers <strong>{customerPhones.length.toLocaleString('en-IN')}</strong></div>
+              <div>{customerPhoneRange ? `${customerPhoneRange.from} to ${customerPhoneRange.to}` : 'All dates'}</div>
               <div className="customer-phone-table-scroll">
               <table className="history-table customer-phone-report-table">
                 <thead><tr><th scope="col">S.No</th><th scope="col">Phone Number</th><th scope="col">Customer Name</th><th scope="col" aria-sort={customerPhoneSort || 'none'}>
@@ -2542,7 +2545,6 @@ export default function ReportsView({ isActive = true, onClose }) {
         <div className={`report-view-modal${activeReport === 'customerPhones' ? ' customer-phone-report-modal' : ''}`}>
           <div className="report-view-sticky-toolbar">
             <strong className="report-view-modal-title">{selectedReportOption.title}</strong>
-            {activeReport !== 'customerPhones' && <>
             <label className="report-view-date-field">
               <span>From Date</span>
               <input className="field report-date-input" type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} />
@@ -2554,7 +2556,7 @@ export default function ReportsView({ isActive = true, onClose }) {
             <button className="primary-button" type="button" onClick={() => openSelectedReport(loadReports)} disabled={isReportLoading}>
               {isReportLoading ? 'Loading...' : 'View Dates'}
             </button>
-            </>}
+            {activeReport === 'customerPhones' && <button className="secondary-button" type="button" onClick={() => refreshSelectedReport('customerPhones', null)} disabled={isReportLoading}>All dates</button>}
             <button className="close-action-button" type="button" onClick={() => setIsReportOpen(false)}>Close</button>
           </div>
           <div className="report-view-scroll" onClick={(event) => {

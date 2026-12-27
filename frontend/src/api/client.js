@@ -454,8 +454,8 @@ export async function fetchDashboardReport() {
   return data;
 }
 
-export async function fetchCustomerPhoneReport() {
-  const { data } = await api.get('/reports/customer-phones');
+export async function fetchCustomerPhoneReport(range) {
+  const { data } = await api.get('/reports/customer-phones', { params: range });
   return data;
 }
 

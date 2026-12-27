@@ -333,7 +333,17 @@ router.get('/dashboard', authorize('SERVER', 'ADMIN'), async (_req, res) => {
   }
 });
 
-router.get('/customer-phones', authorize('SERVER', 'ADMIN'), async (_req, res) => {
+router.get('/customer-phones', authorize('SERVER', 'ADMIN'), async (req, res) => {
+  const { from, to } = req.query;
+  const filtered = from !== undefined || to !== undefined;
+  const validDate = value => {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(`${value}T00:00:00Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  };
+  if (filtered && (!validDate(from) || !validDate(to) || from > to)) {
+    return res.status(400).json({ error: 'Select a valid From Date and To Date.' });
+  }
   try {
     const [customers] = await db.query(
       'SELECT phone, customer_name FROM customers ORDER BY updated_at DESC, id DESC'
@@ -342,8 +352,10 @@ router.get('/customer-phones', authorize('SERVER', 'ADMIN'), async (_req, res) =
       `SELECT customer_phone AS phone, customer_name, COUNT(*) AS bill_count
        FROM invoices
        WHERE customer_phone IS NOT NULL AND customer_phone <> '' AND invoice_status <> 'CANCELLED'
+       ${filtered ? 'AND created_at >= ? AND created_at < DATE_ADD(?, INTERVAL 1 DAY)' : ''}
        GROUP BY customer_phone, customer_name
-       ORDER BY MAX(created_at) DESC, MAX(id) DESC`
+       ORDER BY MAX(created_at) DESC, MAX(id) DESC`,
+      filtered ? [from, to] : []
     );
     const contacts = new Map();
     for (const rows of [customers, invoices]) {
@@ -359,9 +371,11 @@ router.get('/customer-phones', authorize('SERVER', 'ADMIN'), async (_req, res) =
         contacts.set(phone, contact);
       }
     }
-    const rows = [...contacts.values()].sort((a, b) => a.phone.localeCompare(b.phone));
+    const rows = [...contacts.values()]
+      .filter(contact => !filtered || contact.bill_count > 0)
+      .sort((a, b) => a.phone.localeCompare(b.phone));
     res.set('Cache-Control', 'no-store');
-    res.json({ rows });
+    res.json({ rows, from: from ?? null, to: to ?? null });
   } catch (err) {
     console.error('Customer phone report failed:', err.code || err.name);
     res.status(500).json({ error: 'Unable to load customer phone numbers.' });
