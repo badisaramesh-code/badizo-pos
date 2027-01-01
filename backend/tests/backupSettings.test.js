@@ -43,6 +43,7 @@ test('manual creation/list/download resolve the same configured folder without a
 test('backup option group is persisted in one statement and invalid settings write nothing',async()=>{
   let handler,writes=[];const router=new Proxy({}, {get:(_t,key)=>(...args)=>{if(key==='post'&&args[0]==='/')handler=args.at(-1);}});
   const deps={express:{Router:()=>router},crypto:require('node:crypto'),'../config/db':{async query(sql,args){if(sql.startsWith('SELECT'))return [[]];writes.push({sql,args});return [[]];}},'../middleware/auth':{authenticate(){},authorize(){return ()=>{};},JWT_SECRET:'fixture'},'../services/backupConfiguration':cfg};
+  deps['../services/giftOffers'] = require('../services/giftOffers');
   const context={module:{exports:{}},process:{env:{}},console,Buffer,require(name){if(!(name in deps))throw Error(name);return deps[name];}};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../routes/settings.js'),'utf8'),context);
   let status=200;const res={status(n){status=n;return this;},json(){}};
