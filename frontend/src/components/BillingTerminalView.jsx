@@ -6638,6 +6638,11 @@ export default function BillingTerminalView({ isActive = true }) {
                 <input
                   ref={priceCheckInputRef}
                   className="field search-input"
+                  type="search"
+                  name="price-check-query"
+                  aria-label="Price Check product search"
+                  autoComplete="off"
+                  spellCheck={false}
                   value={priceCheckQuery}
                   onChange={(event) => {
                     setPriceCheckQuery(event.target.value);
