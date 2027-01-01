@@ -3,7 +3,7 @@ const {verifyRelease,stageRelease,applyWindowsRelease,recoverWindowsRelease}=req
 const {installSyncSchema}=require('../../backend/services/syncSchemaInstaller');
 const {json}=require('../../backend/services/recoveryControlFiles');
 const mysql=require('../../backend/node_modules/mysql2/promise');
-const {validateUpgradeDatabase,verifyUpgradeDatabaseIdentity,upgradeDumpArguments}=require('../../backend/services/windowsUpgradeDatabase');
+const {validateUpgradeDatabase,verifyUpgradeDatabaseIdentity,upgradeDumpArguments,installGiftOfferInvoiceColumn}=require('../../backend/services/windowsUpgradeDatabase');
 async function main(){
   const [configFile,mode,source]=process.argv.slice(2);
   if(process.platform!=='win32'||Number(process.versions.node.split('.')[0])!==24||!path.isAbsolute(configFile||'')||!['--plan','--apply','--recover'].includes(mode))throw Error('Use Windows Node 24: upgrade-windows-release.cjs PRIVATE_CONFIG --plan|--apply RELEASE_DIRECTORY (or --recover).');
@@ -22,7 +22,10 @@ async function main(){
     const runtime=await mysql.createConnection({host:runtimeDatabase.host,user:runtimeDatabase.user,password:runtimeDatabase.password,database:runtimeDatabase.database});
     try { await verifyUpgradeDatabaseIdentity(connection,runtime); } finally { await runtime.end(); }
   } catch(error) { await connection.end(); throw error; }
-  const adapters={stop:()=>command('stop'),start:()=>command('start'),drain:id=>waitReady(id),ready:(commit,id)=>waitReady(id,commit),installSchema:(release,database)=>installSyncSchema({connection,directory:path.join(release,'database/migrations'),expectedDatabase:database,apply:true}),backup:async()=>{
+  const adapters={stop:()=>command('stop'),start:()=>command('start'),drain:id=>waitReady(id),ready:(commit,id)=>waitReady(id,commit),installSchema:async(release,database)=>{
+    await installSyncSchema({connection,directory:path.join(release,'database/migrations'),expectedDatabase:database,apply:true});
+    await installGiftOfferInvoiceColumn(connection,database);
+  },backup:async()=>{
     const folder=path.join(config.root,'upgrade-backups');await fs.mkdir(folder,{recursive:true});const target=path.join(folder,crypto.randomUUID()+'.sql');
     const child=spawn(config.dumpExecutable,upgradeDumpArguments(config.dumpDefaultsFile,runtimeDatabase),{windowsHide:true,stdio:['ignore','pipe','ignore']});
     const done=new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',code=>code===0?resolve():reject(Error('Database backup failed.')));});

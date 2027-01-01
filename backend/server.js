@@ -124,7 +124,9 @@ async function configureEnrollment(){
 }
 app.get('/api/ready', async (_req, res) => {
   try {
-    await require('./config/db').query('SELECT 1');
+    const db = require('./config/db');
+    await db.ready;
+    await db.query('SELECT gift_offer_json FROM invoices LIMIT 0');
     res.json({ ok: true, sync:enrolledRuntime?await enrolledRuntime.status():null, recovery:require('./services/recoveryRuntimeBinding').status(), shopId: process.env.BADIZO_SHOP_ID || null, nodeRole: process.env.BADIZO_NODE_ROLE || 'local-server', releaseCommit: process.env.BADIZO_RELEASE_COMMIT || null });
   } catch (_error) { res.status(503).json({ ok: false }); }
 });
@@ -304,7 +306,7 @@ async function startServer(port = PORT) {
     await db.ready;
     // Restored cloud databases skip schema bootstrap. Verify the invoice
     // column used by every checkout before reporting the standby as ready.
-    await db.query('SELECT customer_remarks FROM invoices LIMIT 0');
+    await db.query('SELECT customer_remarks, gift_offer_json FROM invoices LIMIT 0');
   }
   await configureEnrollment();
   return new Promise((resolve, reject) => {
