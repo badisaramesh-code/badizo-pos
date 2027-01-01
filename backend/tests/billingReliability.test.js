@@ -22,6 +22,7 @@ mock('../config/db', { query:async(sql,params)=>{state.queries.push({sql,params}
       if (sql.includes('FROM invoices') && sql.includes('checkout_request_id')) return [state.existing ? [state.existing] : []];
       if (sql.includes('FROM invoice_items')) return [state.savedItems || [{ barcode: 'PRODUCT1', quantity: 1, sale_price: 100, is_free_bonus: 0 }]];
       if (sql.includes('FROM products WHERE barcode IN')) return [[{ barcode: 'PRODUCT1', product_name: 'Test product', sale_price: 100, ...state.productPrices }]];
+      if (sql.includes("setting_key = 'gift_offers'")) return [[{ setting_value: JSON.stringify(state.giftOffers || {}) }]];
       if (sql.includes('INSERT INTO invoices')) state.invoiceParams = params;
       if (/^\s*(SELECT|SET)/.test(sql)) return [[]];
       return [{ affectedRows: 1, insertId: 1 }];
@@ -98,6 +99,20 @@ test('billing HTTP reliability with an isolated database double', async t => {
     reset(); const response = await post(payload);
     assert.equal(response.status, 200); assert.equal(state.committed, true); assert.equal(state.released, true);
     assert.equal(state.invoiceParams[10], 150); assert.equal(state.invoiceParams[11], 50);
+  });
+  await t.test('gift checkout stores all ten offer lines without changing the amount', async () => {
+    const gift_offer = { number: 6, items: Array.from({ length: 10 }, (_, index) => `Gift item ${index + 1}`) };
+    reset({ giftOffers: { 6: gift_offer.items } });
+    const response = await post({ ...payload, gift_offer });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).gift_offer, gift_offer);
+    assert.deepEqual(JSON.parse(state.queries.find(q => q.sql.includes('SET gift_offer_json')).params[0]), gift_offer);
+    assert.equal(state.invoiceParams[9], Number(payload.grand_total));
+    assert.equal(state.committed, true);
+
+    reset({ giftOffers: { 6: ['Changed offer'] } });
+    assert.equal((await post({ ...payload, gift_offer })).status, 409);
+    assert.equal(state.invoiceParams, undefined);
   });
   await t.test('price changes return a clear conflict and roll back without saving', async () => {
     reset(); const response = await post({ ...payload, items: [{ ...payload.items[0], sale_price: 90 }] });

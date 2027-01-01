@@ -20,6 +20,7 @@ const {
 const { normalizePaymentMode, calculatePaymentSettlement } = require('../services/paymentService');
 const { sendBillSms } = require('../services/smsService');
 const { findSavedCheckout } = require('../services/checkoutRecoveryService');
+const { readGiftOffers } = require('../services/giftOffers');
 const { sendBillWhatsApp } = require('../services/whatsappService');
 const { logError, logInfo } = require('../services/logger');
 const { normalizePhone, parseMoney } = require('../utils/formatters');
@@ -582,6 +583,20 @@ router.post('/checkout', authenticate, authorize('SERVER', 'ADMIN', 'COUNTER'), 
       return res.status(savedCheckout.status).json(savedCheckout.body);
     }
 
+    let giftOffer = null;
+    if (req.body.gift_offer != null) {
+      const { number, items } = req.body.gift_offer;
+      if (!Number.isInteger(number) || number < 1 || number > 9 || !Array.isArray(items)) {
+        return res.status(400).json({ code: 'GIFT_OFFER_CHANGED', error: 'Select a valid shop gift offer.' });
+      }
+      const [settings] = await connection.query("SELECT setting_value FROM app_settings WHERE setting_key = 'gift_offers'");
+      const configured = readGiftOffers(settings[0]?.setting_value)[number];
+      if (!configured?.length || JSON.stringify(configured) !== JSON.stringify(items)) {
+        return res.status(409).json({ code: 'GIFT_OFFER_CHANGED', error: 'This gift offer changed. Reopen Gift and select the current offer before completing the sale.' });
+      }
+      giftOffer = { number, items: configured };
+    }
+
     await connection.beginTransaction();
     checkoutTimer.mark('begin-transaction');
     await validateCurrentCheckoutPrices(connection, items, billing_tier || 'RETAIL');
@@ -688,6 +703,9 @@ router.post('/checkout', authenticate, authorize('SERVER', 'ADMIN', 'COUNTER'), 
       ]
     );
     checkoutTimer.mark('invoice-inserted');
+    if (giftOffer) {
+      await connection.query('UPDATE invoices SET gift_offer_json = ? WHERE invoice_no = ?', [JSON.stringify(giftOffer), invoiceNo]);
+    }
 
     for (const payment of paymentSplits) {
       await connection.query(
@@ -844,6 +862,7 @@ router.post('/checkout', authenticate, authorize('SERVER', 'ADMIN', 'COUNTER'), 
       counter_no: counterNo,
       sequence_no: allocatedInvoice.sequenceNo,
       free_items: freeItems,
+      gift_offer: giftOffer,
       notifications: { queued: true }
     });
   } catch (err) {

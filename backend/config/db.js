@@ -309,6 +309,7 @@ pool.ready = (async () => {
         total_igst DECIMAL(10,2) NOT NULL DEFAULT 0.00,
         exchange_total DECIMAL(10,2) NOT NULL DEFAULT 0.00,
         exchange_items_json JSON DEFAULT NULL,
+        gift_offer_json JSON DEFAULT NULL,
         loyalty_redeemed_points DECIMAL(12,2) NOT NULL DEFAULT 0.00,
         loyalty_redeemed_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
         invoice_status VARCHAR(20) NOT NULL DEFAULT 'PAID',
@@ -1362,6 +1363,7 @@ pool.ready = (async () => {
     await ensureColumn(connection, 'invoices', 'total_igst', 'DECIMAL(10,2) NOT NULL DEFAULT 0.00 AFTER total_sgst');
     await ensureColumn(connection, 'invoices', 'exchange_total', 'DECIMAL(10,2) NOT NULL DEFAULT 0.00 AFTER total_igst');
     await ensureColumn(connection, 'invoices', 'exchange_items_json', 'JSON DEFAULT NULL AFTER exchange_total');
+    await ensureColumn(connection, 'invoices', 'gift_offer_json', 'JSON DEFAULT NULL');
     await ensureColumn(connection, 'invoices', 'loyalty_redeemed_points', 'DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER exchange_items_json');
     await ensureColumn(connection, 'invoices', 'loyalty_redeemed_amount', 'DECIMAL(10,2) NOT NULL DEFAULT 0.00 AFTER loyalty_redeemed_points');
     await ensureColumn(connection, 'invoices', 'invoice_status', "VARCHAR(20) NOT NULL DEFAULT 'PAID' AFTER loyalty_redeemed_amount");

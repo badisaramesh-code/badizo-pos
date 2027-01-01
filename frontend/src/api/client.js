@@ -741,7 +741,7 @@ export async function checkout(payload, savedState) {
     // These responses are emitted only after validation rolled back. Network
     // errors and already-saved conflicts leave the bill unresolved.
     if (checkoutRecoveryEnabled && [400, 409].includes(status) &&
-        ['PRICE_CHANGED', 'INVALID_PAYMENT', 'INVALID_BILL_LINE', 'INVALID_BILL_TOTAL', 'CHECKOUT_ABANDONED'].includes(code)) {
+        ['PRICE_CHANGED', 'INVALID_PAYMENT', 'INVALID_BILL_LINE', 'INVALID_BILL_TOTAL', 'CHECKOUT_ABANDONED', 'GIFT_OFFER_CHANGED'].includes(code)) {
       try { clearConfirmedCheckout(payload.counter_no, payload.checkout_request_id); }
       catch (journalError) { journalError.checkoutJournalError = true; throw journalError; }
     }
@@ -786,6 +786,14 @@ export async function fetchNextInvoice(counterNo = 1) {
     params: { counter_no: counterNo }
   });
   return data;
+}
+
+export async function fetchGiftOffers() {
+  return (await api.get('/settings/gift-offers')).data;
+}
+
+export async function saveGiftOffers(offers) {
+  return (await api.put('/settings/gift-offers', offers)).data;
 }
 
 export async function fetchSettings() {

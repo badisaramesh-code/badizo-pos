@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { giftOfferLabel } from '../utils/giftOffers';
 import {
   approveSensitiveBillingMode,
   checkout,
@@ -24,6 +25,7 @@ import {
   fetchNextInvoice,
   fetchPosSaleReport,
   fetchCustomers,
+  fetchGiftOffers,
   fetchSettings,
   getStoredUser,
   holdBill,
@@ -134,6 +136,15 @@ function clearActivePosDraft() {
     window.localStorage.removeItem(POS_DRAFT_KEY);
   } catch (err) {
     // Ignore storage failures; billing state still works in memory.
+  }
+}
+
+function parseSavedGift(value) {
+  try {
+    const gift = typeof value === 'string' ? JSON.parse(value) : value;
+    return gift && Array.isArray(gift.items) ? gift : null;
+  } catch {
+    return null;
   }
 }
 
@@ -543,6 +554,10 @@ export default function BillingTerminalView({ isActive = true }) {
   const [suggestions, setSuggestions] = useState([]);
   const [selectedSuggestion, setSelectedSuggestion] = useState(0);
   const [cart, setCart] = useState(initialDraft?.cart || []);
+  const [giftOffer, setGiftOffer] = useState(initialDraft?.giftOffer || null);
+  const [giftChoices, setGiftChoices] = useState(null);
+  const [giftPickerOpen, setGiftPickerOpen] = useState(false);
+  const [giftPickerError, setGiftPickerError] = useState('');
   const [selectedCartIndex, setSelectedCartIndex] = useState(
     initialDraft?.cart?.length ? initialDraft.cart.length - 1 : -1
   );
@@ -637,6 +652,9 @@ export default function BillingTerminalView({ isActive = true }) {
   const suppressSuggestionsUntilKeyboardInputRef = useRef(false);
   const scannerScanTokenRef = useRef(0);
   const scannerReadQueueRef = useRef([]);
+  const billInputVersionRef = useRef(0);
+  const activeScanBillVersionRef = useRef(null);
+  const productLookupVersionRef = useRef(0);
   const isScannerReadQueueProcessingRef = useRef(false);
   const scannerBufferRef = useRef('');
   const scannerBufferLastKeyAtRef = useRef(0);
@@ -868,6 +886,7 @@ export default function BillingTerminalView({ isActive = true }) {
         invoiceNo,
         counterNo,
         cart,
+        giftOffer,
         exchangeMode,
         exchangeItems,
         billingMode,
@@ -887,7 +906,7 @@ export default function BillingTerminalView({ isActive = true }) {
     } catch (err) {
       // Keep billing usable even if browser storage is unavailable.
     }
-  }, [billingMode, canUseA4Print, cart, cashReceived, companyName, counterNo, currentUser?.username, customerAddress, customerRemarks, customerGstin, customerName, customerPhone, exchangeItems, exchangeMode, invoiceNo, mixedPayment, paymentConfirmed, paymentMode, paymentReference, printMode]);
+  }, [billingMode, canUseA4Print, cart, cashReceived, companyName, counterNo, currentUser?.username, customerAddress, customerRemarks, customerGstin, customerName, customerPhone, exchangeItems, exchangeMode, giftOffer, invoiceNo, mixedPayment, paymentConfirmed, paymentMode, paymentReference, printMode]);
 
   useEffect(() => {
     if (!isActive) return undefined;
@@ -986,7 +1005,8 @@ export default function BillingTerminalView({ isActive = true }) {
 
       try {
         const results = await searchProducts(cleaned);
-        if (cancelled || suppressSuggestionsUntilKeyboardInputRef.current || scannerInputModeRef.current !== 'keyboard') {
+        if (cancelled) return;
+        if (suppressSuggestionsUntilKeyboardInputRef.current || scannerInputModeRef.current !== 'keyboard') {
           setSuggestions([]);
           setSelectedSuggestion(0);
           return;
@@ -1003,32 +1023,6 @@ export default function BillingTerminalView({ isActive = true }) {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [query]);
-
-  useEffect(() => {
-    if (isScannerWakeBlocked()) return undefined;
-    const { search: cleaned, quantity } = parseQuantitySearch(query);
-    if (!cleaned || !SCANNER_BARCODE_PATTERN.test(cleaned)) return undefined;
-    if (cleaned.length < SCANNER_MIN_BARCODE_LENGTH) return undefined;
-    if (scannerInputModeRef.current !== 'keyboard' || suppressSuggestionsUntilKeyboardInputRef.current) return undefined;
-
-    const timer = window.setTimeout(async () => {
-      if (scannerInputModeRef.current !== 'keyboard' || suppressSuggestionsUntilKeyboardInputRef.current) return;
-      if (scannerBufferRef.current || scannerBufferTimerRef.current) return;
-      try {
-        const exactProduct = await findExactProductFast(cleaned);
-        if (!exactProduct) return;
-        if (String(scannerRef.current?.value || '').trim().toUpperCase() !== cleaned.toUpperCase()) return;
-        addProduct(exactProduct, quantity);
-      } catch (err) {
-        setQuery(cleaned);
-        setSuggestions([]);
-        setSelectedSuggestion(0);
-        setErrorMessage(`Product lookup failed for ${cleaned}. Delete this line or scan again after network is ready.`);
-      }
-    }, TYPED_BARCODE_AUTO_ADD_MS);
-
-    return () => window.clearTimeout(timer);
   }, [query]);
 
   useEffect(() => () => {
@@ -1052,6 +1046,7 @@ export default function BillingTerminalView({ isActive = true }) {
     };
 
     const handleShortcut = (event) => {
+      if (giftPickerOpen) return;
       const keyName = event.key || '';
       if (keyName === 'Control') holdBillShortcutKeysRef.current.ctrl = true;
       if (keyName === 'Alt') holdBillShortcutKeysRef.current.alt = true;
@@ -1352,6 +1347,7 @@ export default function BillingTerminalView({ isActive = true }) {
       date: invoiceDate.date,
       time: invoiceDate.time,
       shop: shopSettings,
+      giftOffer,
       customerName: isBusinessBillingMode(billingMode) ? companyName : customerName,
       customerAddress,
       customerRemarks,
@@ -1399,7 +1395,7 @@ export default function BillingTerminalView({ isActive = true }) {
         igst: isInterstate ? totals.tax : 0
       }
     };
-  }, [billingMode, cart, cashReceived, changeDue, companyName, counterNo, currentUser?.login_counter_no, currentUser?.role, currentUser?.system_no, currentUser?.username, customerAddress, customerRemarks, customerGstin, customerName, customerPhone, exchangeItems, invoiceDate, invoiceNo, mixedPaidTotal, mixedPayment, paymentMode, shopSettings, totals]);
+  }, [billingMode, cart, cashReceived, changeDue, companyName, counterNo, currentUser?.login_counter_no, currentUser?.role, currentUser?.system_no, currentUser?.username, customerAddress, customerRemarks, customerGstin, customerName, customerPhone, exchangeItems, giftOffer, invoiceDate, invoiceNo, mixedPaidTotal, mixedPayment, paymentMode, shopSettings, totals]);
 
   function closeBillingActivityPanels() {
     setShowHistory(false);
@@ -1522,6 +1518,7 @@ export default function BillingTerminalView({ isActive = true }) {
       cashReceived: toNumber(invoice.cash_received),
       changeReturned: toNumber(invoice.change_returned),
       taxType: invoice.tax_type,
+      giftOffer: parseSavedGift(invoice.gift_offer_json),
       billingTier: invoice.billing_tier,
       itemCount: items.reduce((sum, item) => sum + toNumber(item.quantity), 0),
       items,
@@ -1804,15 +1801,18 @@ export default function BillingTerminalView({ isActive = true }) {
   }
 
   function scheduleScannedBarcodeAutoAdd(rawValue, options = {}) {
-    if (scannerAutoAddTimerRef.current) {
-      window.clearTimeout(scannerAutoAddTimerRef.current);
-    }
-    const scanToken = scannerScanTokenRef.current + 1;
-    scannerScanTokenRef.current = scanToken;
+    cancelScannerAutoAdd();
+    const scanToken = scannerScanTokenRef.current;
     scannerAutoAddTimerRef.current = window.setTimeout(() => {
       scannerAutoAddTimerRef.current = null;
       autoAddScannedBarcode(rawValue, { ...options, scanToken });
     }, SCANNER_SETTLE_MS);
+  }
+
+  function cancelScannerAutoAdd() {
+    window.clearTimeout(scannerAutoAddTimerRef.current);
+    scannerAutoAddTimerRef.current = null;
+    scannerScanTokenRef.current += 1;
   }
 
   function enqueueScannerRead(rawValue) {
@@ -1821,10 +1821,11 @@ export default function BillingTerminalView({ isActive = true }) {
     if (!SCANNER_BARCODE_PATTERN.test(cleaned)) return;
     if (normalized.length < SCANNER_MIN_BARCODE_LENGTH) return;
 
-    scannerReadQueueRef.current.push({ barcode: normalized, quantity, attempts: 0 });
-    if (scannerInputModeRef.current !== 'scan') {
-      resetScannerBuffer();
-    }
+    scannerReadQueueRef.current.push({ barcode: normalized, quantity, attempts: 0, billVersion: billInputVersionRef.current });
+    productLookupVersionRef.current += 1;
+    clearPendingSuggestionClick();
+    resetScannerBuffer();
+    cancelScannerAutoAdd();
     scannerInputModeRef.current = 'keyboard';
     suppressSuggestionsUntilKeyboardInputRef.current = true;
     scannerKeyTimesRef.current = [];
@@ -1843,13 +1844,34 @@ export default function BillingTerminalView({ isActive = true }) {
     }
   }
 
+  function resetBillProductInput() {
+    billInputVersionRef.current += 1;
+    productLookupVersionRef.current += 1;
+    scannerReadQueueRef.current = [];
+    resetScannerBuffer();
+    clearPendingSuggestionClick();
+    cancelScannerAutoAdd();
+    scannerInputModeRef.current = 'keyboard';
+    suppressSuggestionsUntilKeyboardInputRef.current = false;
+    scannerKeyTimesRef.current = [];
+    setQuery('');
+    setSuggestions([]);
+    setSelectedSuggestion(0);
+  }
+
   function commitScannerBuffer() {
-    const bufferedValue = scannerBufferRef.current;
+    const bufferedValue = scannerBufferWithQuantity();
     resetScannerBuffer();
     const { search: cleaned } = parseQuantitySearch(bufferedValue);
     if (!SCANNER_BARCODE_PATTERN.test(cleaned)) return;
     if (String(cleaned || '').trim().length < SCANNER_MIN_BARCODE_LENGTH) return;
     enqueueScannerRead(bufferedValue);
+  }
+
+  function scannerBufferWithQuantity() {
+    const buffered = scannerBufferRef.current;
+    const prefix = scannerRef.current?.value.match(/^\s*\d+(?:\.\d+)?\s*\*/)?.[0];
+    return prefix && buffered && !buffered.includes('*') ? prefix + buffered : buffered;
   }
 
   function scheduleScannerBufferCommit() {
@@ -1866,9 +1888,14 @@ export default function BillingTerminalView({ isActive = true }) {
 
   function bufferScannerKey(event) {
     const now = Date.now();
+    if (['*', 'Backspace', 'Delete', 'Home', 'End', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
+      resetScannerBuffer();
+      scannerInputModeRef.current = 'keyboard';
+      return false;
+    }
 
     if (event.key === 'Enter' || event.key === 'Tab') {
-      if (scannerBufferRef.current) {
+      if (scannerInputModeRef.current === 'scan' && scannerBufferRef.current) {
         event.preventDefault();
         commitScannerBuffer();
         return true;
@@ -1904,14 +1931,17 @@ export default function BillingTerminalView({ isActive = true }) {
     try {
       while (scannerReadQueueRef.current.length > 0) {
         const scanRead = scannerReadQueueRef.current.shift();
+        activeScanBillVersionRef.current = scanRead.billVersion;
         try {
           const exactProduct = await findProductForScan(scanRead.barcode);
+          if (scanRead.billVersion !== billInputVersionRef.current) continue;
           if (exactProduct) {
-            addProduct(exactProduct, scanRead.quantity);
+            addProduct(exactProduct, scanRead.quantity, { preserveSearch: true });
           } else {
-            addUnknownProductLine(scanRead.barcode, scanRead.quantity);
+            addUnknownProductLine(scanRead.barcode, scanRead.quantity, { preserveSearch: true });
           }
         } catch (err) {
+          if (scanRead.billVersion !== billInputVersionRef.current) continue;
           if (toNumber(scanRead.attempts) < 2) {
             scannerReadQueueRef.current.unshift({
               ...scanRead,
@@ -1920,13 +1950,11 @@ export default function BillingTerminalView({ isActive = true }) {
             await new Promise((resolve) => setTimeout(resolve, 180));
             continue;
           }
-          setQuery(scanRead.barcode);
-          setSuggestions([]);
-          setSelectedSuggestion(0);
-          setErrorMessage(`Product lookup failed for ${scanRead.barcode}. Delete this line or scan again after network is ready.`);
+          setErrorMessage(`Product lookup failed for ${scanRead.barcode}. Scan again after the network is ready.`);
         }
       }
     } finally {
+      activeScanBillVersionRef.current = null;
       isScannerReadQueueProcessingRef.current = false;
     }
   }
@@ -1940,12 +1968,14 @@ export default function BillingTerminalView({ isActive = true }) {
   }
 
   function handleSearchChange(event) {
+    productLookupVersionRef.current += 1;
+    clearPendingSuggestionClick();
+    cancelScannerAutoAdd();
     const nextQuery = event.target.value;
     const nativeEvent = event.nativeEvent || {};
     const insertedText = String(nativeEvent.data || '');
     const isPasteLikeInput = nativeEvent.inputType === 'insertFromPaste'
-      || insertedText.length > 1
-      || Math.abs(nextQuery.length - query.length) > 1;
+      || insertedText.length > 1;
     const { search: cleaned } = parseQuantitySearch(nextQuery);
 
     releaseScannerWakeBlockForInput();
@@ -1963,6 +1993,9 @@ export default function BillingTerminalView({ isActive = true }) {
     scannerInputModeRef.current = 'keyboard';
     suppressSuggestionsUntilKeyboardInputRef.current = false;
     setQuery(nextQuery);
+    setSuggestions([]);
+    selectedSuggestionRef.current = 0;
+    setSelectedSuggestion(0);
 
     if (isLikelyScannerInput(cleaned, scannerKeyTimesRef)) {
       scannerInputModeRef.current = 'scan';
@@ -1978,24 +2011,27 @@ export default function BillingTerminalView({ isActive = true }) {
     if (!SCANNER_BARCODE_PATTERN.test(cleaned)) return;
 
     event.preventDefault();
+    resetScannerBuffer();
+    productLookupVersionRef.current += 1;
+    clearPendingSuggestionClick();
     releaseScannerWakeBlockForInput();
     scannerInputModeRef.current = 'scan';
     suppressSuggestionsUntilKeyboardInputRef.current = true;
-    setQuery(pastedValue);
+    const quantityPrefix = event.currentTarget.value.match(/^\s*\d+(?:\.\d+)?\s*\*\s*$/)?.[0];
+    const scanValue = quantityPrefix && !pastedValue.includes('*') ? quantityPrefix + pastedValue : pastedValue;
+    setQuery(scanValue);
     setSuggestions([]);
     setSelectedSuggestion(0);
-    scheduleScannedBarcodeAutoAdd(pastedValue, { forceExact: true });
+    scheduleScannedBarcodeAutoAdd(scanValue, { forceExact: true });
   }
 
-  function addProduct(product, quantityToAdd = 1) {
+  function addProduct(product, quantityToAdd = 1, { preserveSearch = false } = {}) {
     const addQty = Math.max(toNumber(quantityToAdd, 1), 0.001);
     const productBarcode = String(product.barcode || '').trim().toUpperCase();
-    const productCode = String(product.product_code || '').trim().toUpperCase();
     setCart((current) => {
       const existingIndex = current.findIndex((item) => {
         const itemBarcode = String(item.barcode || '').trim().toUpperCase();
-        const itemCode = String(item.product_code || '').trim().toUpperCase();
-        return itemBarcode === productBarcode || Boolean(productCode && itemCode === productCode);
+        return itemBarcode === productBarcode;
       });
       if (existingIndex >= 0) {
         setSelectedCartIndex(existingIndex);
@@ -2050,14 +2086,16 @@ export default function BillingTerminalView({ isActive = true }) {
       ];
     });
 
-    setQuery('');
-    setSuggestions([]);
+    if (!preserveSearch) {
+      setQuery('');
+      setSuggestions([]);
+      scannerRef.current?.focus();
+    }
     setErrorMessage('');
     setStatusMessage(`${product.product_name} x ${addQty} added to bill.`);
-    scannerRef.current?.focus();
   }
 
-  function addUnknownProductLine(barcode, quantityToAdd = 1) {
+  function addUnknownProductLine(barcode, quantityToAdd = 1, { preserveSearch = false } = {}) {
     const cleaned = String(barcode || '').trim().toUpperCase();
     if (!cleaned) return;
 
@@ -2092,12 +2130,14 @@ export default function BillingTerminalView({ isActive = true }) {
       ];
     });
 
-    setQuery('');
-    setSuggestions([]);
-    setSelectedSuggestion(0);
+    if (!preserveSearch) {
+      setQuery('');
+      setSuggestions([]);
+      setSelectedSuggestion(0);
+      scannerRef.current?.focus();
+    }
     setErrorMessage('');
     setStatusMessage('');
-    scannerRef.current?.focus();
   }
 
   function isGeneralProductLine(item) {
@@ -2284,6 +2324,18 @@ export default function BillingTerminalView({ isActive = true }) {
 
     if (event.key === 'Enter') {
       event.preventDefault();
+      if (event.repeat) return;
+      clearPendingSuggestionClick();
+      const lookupVersion = ++productLookupVersionRef.current;
+      const isCurrentLookup = () => lookupVersion === productLookupVersionRef.current;
+      if (scannerInputModeRef.current === 'scan') {
+        const scanValue = scannerBufferWithQuantity() || event.currentTarget.value;
+        const { search } = parseQuantitySearch(scanValue);
+        if (SCANNER_BARCODE_PATTERN.test(search) && search.length >= SCANNER_MIN_BARCODE_LENGTH) {
+          enqueueScannerRead(scanValue);
+          return;
+        }
+      }
       resetScannerBuffer();
       if (scannerAutoAddTimerRef.current) {
         window.clearTimeout(scannerAutoAddTimerRef.current);
@@ -2291,7 +2343,7 @@ export default function BillingTerminalView({ isActive = true }) {
       }
       scannerInputModeRef.current = 'keyboard';
       suppressSuggestionsUntilKeyboardInputRef.current = false;
-      const { search: cleaned, quantity } = parseQuantitySearch(query);
+      const { search: cleaned, quantity } = parseQuantitySearch(event.currentTarget.value);
       const selectedProduct = suggestions[selectedSuggestionRef.current] || suggestions[selectedSuggestion];
 
       // A typed numeric value is a barcode/product-code lookup, not a fuzzy
@@ -2299,6 +2351,7 @@ export default function BillingTerminalView({ isActive = true }) {
       if (/^\d+$/.test(cleaned)) {
         try {
           const exactCodeProduct = await findExactProductFast(cleaned);
+          if (!isCurrentLookup()) return;
           if (exactCodeProduct) {
             addProduct(exactCodeProduct, quantity);
             return;
@@ -2307,15 +2360,11 @@ export default function BillingTerminalView({ isActive = true }) {
           setSelectedSuggestion(0);
           setErrorMessage(`No product found for code ${cleaned}.`);
         } catch (err) {
+          if (!isCurrentLookup()) return;
           setSuggestions([]);
           setSelectedSuggestion(0);
           setErrorMessage(`Product lookup failed for ${cleaned}. Check LAN and try again.`);
         }
-        return;
-      }
-
-      if (selectedProduct) {
-        addProduct(selectedProduct, quantity);
         return;
       }
 
@@ -2324,17 +2373,24 @@ export default function BillingTerminalView({ isActive = true }) {
         return;
       }
 
+      if (selectedProduct) {
+        addProduct(selectedProduct, quantity);
+        return;
+      }
+
       if (cleaned.length < 3) {
         try {
           const exactShortProduct = SCANNER_BARCODE_PATTERN.test(cleaned)
             ? await findExactProductFast(cleaned)
             : null;
+          if (!isCurrentLookup()) return;
           if (exactShortProduct) {
             addProduct(exactShortProduct, quantity);
             return;
           }
           setErrorMessage('Enter at least 3 letters for product search, or scan/enter an exact barcode.');
         } catch (err) {
+          if (!isCurrentLookup()) return;
           setErrorMessage(`Product lookup failed for ${cleaned}. Check LAN and scan again.`);
         }
         return;
@@ -2352,19 +2408,20 @@ export default function BillingTerminalView({ isActive = true }) {
 
       try {
         const exactProduct = await findExactProductFast(cleaned);
+        if (!isCurrentLookup()) return;
         if (exactProduct) {
           addProduct(exactProduct, quantity);
           return;
         }
 
         const results = await searchProducts(cleaned);
+        if (!isCurrentLookup()) return;
         const exactFromSearch = findExactSaleProduct(results, cleaned);
         if (exactFromSearch) {
           addProduct(exactFromSearch, quantity);
           return;
         }
-        if (results.length === 1) addProduct(results[0], quantity);
-        if (results.length > 1) {
+        if (results.length > 0) {
           setSuggestions(results.slice(0, POS_SUGGESTION_LIMIT));
           setSelectedSuggestion(0);
         }
@@ -2372,6 +2429,7 @@ export default function BillingTerminalView({ isActive = true }) {
           addUnknownProductLine(cleaned, quantity);
         }
       } catch (err) {
+        if (!isCurrentLookup()) return;
         if (SCANNER_BARCODE_PATTERN.test(cleaned)) {
           setQuery(cleaned);
           setSuggestions([]);
@@ -2681,6 +2739,9 @@ export default function BillingTerminalView({ isActive = true }) {
   }
 
   async function applyHeldBill(savedState, holdToken) {
+    setGiftPickerOpen(false);
+    setGiftOffer(savedState.giftOffer || null);
+    resetBillProductInput();
     activeHeldBillTokenRef.current = holdToken;
     setInvoiceNo(savedState.invoiceNo || 'Draft');
     setCounterNo(canSelectCounter ? savedState.counterNo || 1 : Number(currentUser?.counter_no || counterNo));
@@ -2712,6 +2773,7 @@ export default function BillingTerminalView({ isActive = true }) {
       invoiceNo,
       counterNo,
       cart,
+      giftOffer,
       exchangeMode,
       exchangeItems,
       billingMode,
@@ -2761,6 +2823,9 @@ export default function BillingTerminalView({ isActive = true }) {
   }
 
   function applyBillWindowState(savedState) {
+    setGiftPickerOpen(false);
+    setGiftOffer(savedState.giftOffer || null);
+    resetBillProductInput();
     activeHeldBillTokenRef.current = savedState.heldBillToken || '';
     setInvoiceNo(savedState.invoiceNo || 'Draft');
     setCounterNo(canSelectCounter ? savedState.counterNo || 1 : Number(currentUser?.counter_no || counterNo));
@@ -2895,6 +2960,7 @@ export default function BillingTerminalView({ isActive = true }) {
       } catch (error) { setErrorMessage(error.message); return; }
     }
     const { closeActiveWindow = true } = options;
+    resetBillProductInput();
     activeHeldBillTokenRef.current = '';
     setPriceRefreshMessage('');
     hideHoverBillPreview();
@@ -2906,6 +2972,8 @@ export default function BillingTerminalView({ isActive = true }) {
       setActiveBillWindowId(null);
     }
     setCart([]);
+    setGiftOffer(null);
+    setGiftPickerOpen(false);
     setExchangeMode(false);
     setExchangeItems([]);
     setExchangeQuery('');
@@ -5174,7 +5242,25 @@ export default function BillingTerminalView({ isActive = true }) {
     }
   }
 
+  async function openGiftPicker() {
+    setGiftPickerOpen(true);
+    setGiftChoices(null);
+    setGiftPickerError('');
+    try {
+      setGiftChoices(await fetchGiftOffers());
+    } catch (error) {
+      setGiftPickerError(error.response?.data?.error || 'Unable to load shop gift offers.');
+    }
+  }
+
   async function submitCheckout(forcedMode, overrides = {}) {
+    if (giftPickerOpen) return;
+    if (scannerBufferTimerRef.current !== null || scannerAutoAddTimerRef.current !== null
+      || scannerReadQueueRef.current.length
+      || activeScanBillVersionRef.current === billInputVersionRef.current) {
+      setErrorMessage('Wait for the scanned product to finish loading, then complete the sale.');
+      return;
+    }
     const activePaymentMode = forcedMode || paymentMode;
     const effectiveCustomerName = overrides.customerName ?? (isBusinessBillingMode(billingMode) ? companyName : customerName);
     const effectiveCustomerPhone = overrides.customerPhone ?? customerPhone;
@@ -5280,7 +5366,7 @@ export default function BillingTerminalView({ isActive = true }) {
     }
     setIsCheckoutSubmitting(true);
 
-    const completeSuccessfulCheckout = (savedInvoiceNo, freeItems = [], recovered = false) => {
+    const completeSuccessfulCheckout = (savedInvoiceNo, freeItems = [], recovered = false, savedGift = null) => {
       clearConfirmedCheckout(counterNo, checkoutRequestIdRef.current);
       const completedHeldBillToken = activeHeldBillTokenRef.current;
       if (completedHeldBillToken) {
@@ -5306,6 +5392,7 @@ export default function BillingTerminalView({ isActive = true }) {
 
       const completedInvoice = {
         ...printableDraft,
+        giftOffer: savedGift,
         invoiceNo: savedInvoiceNo || invoiceNo,
         customerName: effectiveCustomerName,
         customerPhone: effectiveCustomerPhone,
@@ -5373,6 +5460,7 @@ export default function BillingTerminalView({ isActive = true }) {
       customer_phone: effectiveCustomerPhone,
       customer_address: customerAddress,
       customer_remarks: customerRemarks,
+      ...(giftOffer ? { gift_offer: giftOffer } : {}),
       items: cart.map((item) => ({
         ...item,
         sale_price: getUnitPrice(item, billingMode)
@@ -5436,7 +5524,7 @@ export default function BillingTerminalView({ isActive = true }) {
         const recoveredFreeItems = Array.isArray(details?.items)
           ? details.items.filter((item) => Number(item.is_free_bonus) === 1)
           : [];
-        completeSuccessfulCheckout(savedInvoice.invoice_no, recoveredFreeItems, true);
+        completeSuccessfulCheckout(savedInvoice.invoice_no, recoveredFreeItems, true, parseSavedGift(savedInvoice.gift_offer_json));
         return true;
       }
 
@@ -5452,8 +5540,13 @@ export default function BillingTerminalView({ isActive = true }) {
         checkoutRequestId
       });
 
-      completeSuccessfulCheckout(checkoutResult.invoice_no || invoiceNo, checkoutResult.free_items || []);
+      completeSuccessfulCheckout(checkoutResult.invoice_no || invoiceNo, checkoutResult.free_items || [], false, checkoutResult.gift_offer);
     } catch (err) {
+      if (err.response?.data?.code === 'GIFT_OFFER_CHANGED' && !err.checkoutJournalError) {
+        checkoutRequestIdRef.current = '';
+        setErrorMessage(err.response.data.error);
+        return;
+      }
       if (isConfirmedPriceChange(err)) {
         // The server has rolled this attempt back and checkout() has released
         // its journal. A new ID is required for the newly priced sale intent.
@@ -6305,6 +6398,10 @@ export default function BillingTerminalView({ isActive = true }) {
                 </>
               )}
 
+              <button className="secondary-button" type="button" disabled={!cart.length || isCheckoutSubmitting}
+                onClick={openGiftPicker} aria-haspopup="dialog">
+                {giftOffer ? `Gift ${giftOfferLabel(giftOffer.number)} selected` : 'Gifts'}
+              </button>
               <button className="primary-button" disabled={!canCompleteSale} onClick={() => submitCheckout(paymentMode)}>
                 {isCheckoutSubmitting ? 'Saving...' : 'Complete Sale'}
               </button>
@@ -7231,6 +7328,30 @@ export default function BillingTerminalView({ isActive = true }) {
         </div>
       )}
 
+      {giftPickerOpen && <div className="diary-overlay">
+        <section className="diary-dialog" role="dialog" aria-modal="true" aria-labelledby="shop-gift-title"
+          onKeyDown={event => { if (event.key === 'Escape') setGiftPickerOpen(false); }}>
+          <h2 id="shop-gift-title">Gifts</h2>
+          {giftPickerError ? <p role="alert">{giftPickerError}</p> : !giftChoices && <p role="status">Loading gift offers…</p>}
+          <div className="shop-gift-picker-grid">
+            {Array.from({ length: 9 }, (_, i) => {
+              const number = i + 1;
+              const label = giftOfferLabel(number);
+              const items = giftChoices?.[number];
+              return <button type="button" key={number} className="secondary-button"
+                disabled={!items?.length} aria-label={`Gift ${label}`} aria-pressed={giftOffer?.number === number}
+                onClick={() => { setGiftOffer({ number, items }); setGiftPickerOpen(false); }}>
+                <strong>{label}</strong>
+                {items?.length > 0 && <small>{items.join(' · ')}</small>}
+              </button>;
+            })}
+          </div>
+          <div className="diary-actions">
+            {giftOffer && <button type="button" onClick={() => { setGiftOffer(null); setGiftPickerOpen(false); }}>Remove gift</button>}
+            <button type="button" autoFocus onClick={() => setGiftPickerOpen(false)}>Close</button>
+          </div>
+        </section>
+      </div>}
       <div className={`print-area ${printMode === 'Thermal' ? 'print-thermal' : 'print-a4'}`} aria-hidden="true">
         <BrowserPrintInvoice invoice={printableInvoice || printableDraft} mode={printMode} />
       </div>

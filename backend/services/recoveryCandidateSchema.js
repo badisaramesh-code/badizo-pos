@@ -25,9 +25,13 @@ async function prepareCandidateSchema(connection, { shopId, database }) {
   const [grants] = await connection.query('SHOW GRANTS');
   verifyScopedGrants(grants, database);
   const [columns] = await connection.query('SELECT TABLE_NAME AS table_name,COLUMN_NAME AS column_name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE()');
+  const needsGiftOfferColumn = !columns.some(row => row.table_name === 'invoices' && row.column_name === 'gift_offer_json');
   for (const [table, fields] of Object.entries(required)) {
     if (additive.has(table) && !columns.some(row => row.table_name === table)) continue;
-    for (const field of fields) if (!columns.some(row => row.table_name === table && row.column_name === field)) throw Error(`Unsupported backup schema: ${table}.${field}. A reviewed migration is required.`);
+    for (const field of fields) {
+      if (table === 'invoices' && field === 'gift_offer_json') continue;
+      if (!columns.some(row => row.table_name === table && row.column_name === field)) throw Error(`Unsupported backup schema: ${table}.${field}. A reviewed migration is required.`);
+    }
   }
   const [engines] = await connection.query("SELECT TABLE_NAME AS table_name,ENGINE AS engine FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE'");
   for (const table of Object.keys(required)) {
@@ -53,6 +57,7 @@ async function prepareCandidateSchema(connection, { shopId, database }) {
   await require('./invoiceReprints').ensureSchema(connection);
   await ensureCheckoutSchema(connection);
   await ensureDiarySchema(connection);
+  if (needsGiftOfferColumn) await connection.query('ALTER TABLE invoices ADD COLUMN gift_offer_json JSON DEFAULT NULL');
   const [[invalid]] = await connection.query(`SELECT
     (SELECT COUNT(*) FROM invoice_items ii LEFT JOIN invoices i ON i.invoice_no=ii.invoice_no WHERE i.invoice_no IS NULL) AS orphanItems,
     (SELECT COUNT(*) FROM invoice_payments p LEFT JOIN invoices i ON i.invoice_no=p.invoice_no WHERE i.invoice_no IS NULL) AS orphanPayments,
@@ -63,6 +68,6 @@ async function prepareCandidateSchema(connection, { shopId, database }) {
   const [[after]] = await connection.query(snapshotSql);
   if (JSON.stringify(before) !== JSON.stringify(after)) throw Error('Candidate business data changed during schema preparation.');
   return { candidateSchemaVerified: true, candidateDataIntegrityVerified: true, businessReconciliationVerified: false, shopId, database, summary: after,
-    migrations: ['checkout-recovery-additive', 'payment-diary-additive','invoice-reprints-additive'], activeDatabaseChanged: false };
+    migrations: ['checkout-recovery-additive', 'payment-diary-additive','invoice-reprints-additive', 'invoice-gift-offer-additive'], activeDatabaseChanged: false };
 }
 module.exports = { verifyScopedGrants, prepareCandidateSchema };

@@ -249,6 +249,29 @@ function publicVaultSlot(row, slotNo, category = 'STORE_PROTECTED') {
   };
 }
 
+const { normalizeGiftOffers, readGiftOffers } = require('../services/giftOffers');
+
+router.get('/gift-offers', authenticate, authorize('SERVER', 'ADMIN', 'COUNTER'), async (_req, res) => {
+  try {
+    const [rows] = await db.query("SELECT setting_value FROM app_settings WHERE setting_key = 'gift_offers'");
+    res.json(readGiftOffers(rows[0]?.setting_value));
+  } catch {
+    res.status(500).json({ error: 'Unable to load gift offers.' });
+  }
+});
+
+router.put('/gift-offers', authenticate, authorize('SERVER', 'ADMIN'), async (req, res) => {
+  let offers;
+  try { offers = normalizeGiftOffers(req.body); }
+  catch (error) { return res.status(400).json({ error: error.message }); }
+  try {
+    await db.query("INSERT INTO app_settings (setting_key, setting_value) VALUES ('gift_offers', ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)", [JSON.stringify(offers)]);
+    res.json(offers);
+  } catch {
+    res.status(500).json({ error: 'Unable to save gift offers.' });
+  }
+});
+
 router.get('/', async (_req, res) => {
   try {
     const settings = await readSettings();

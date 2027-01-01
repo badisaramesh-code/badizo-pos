@@ -1698,6 +1698,37 @@ body.badizo-ping-fail .brand-pulse-dots span:nth-child(3) {
   flex-wrap: wrap;
 }
 
+.shop-gift-settings-grid, .shop-gift-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 8px;
+}
+
+.shop-gift-picker-grid small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.shop-gift-picker-grid button[aria-pressed="true"] {
+  background: #dff2e0;
+}
+
+.printed-shop-gift {
+  border-top: 1px solid currentColor;
+  margin-top: 5px;
+  padding-top: 5px;
+  overflow-wrap: anywhere;
+}
+
+.printed-shop-gift ol {
+  margin: 3px 0;
+  padding-inline-start: 1.5em;
+}
+
+@media print {
+  .shop-gift-a4-sheet { break-before: page; page-break-before: always; }
+}
+
 .report-view-modal-backdrop {
   position: fixed;
   inset: 72px 0 0;

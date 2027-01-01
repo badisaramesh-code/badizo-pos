@@ -148,6 +148,7 @@ module.exports = {
       "total_igst",
       "exchange_total",
       "exchange_items_json",
+      "gift_offer_json",
       "loyalty_redeemed_points",
       "loyalty_redeemed_amount",
       "invoice_status",

@@ -1,4 +1,5 @@
 import ShopMaintenance from './ShopMaintenance';
+import GiftOfferSettings from './GiftOfferSettings';
 import WorkstationPrinters from './WorkstationPrinters';
 import React, { useEffect, useMemo, useState } from 'react';
 import TransferAuditPanel from './TransferAuditPanel';
@@ -794,6 +795,7 @@ export default function SystemView() {
                 </div>
               ))}
             </div>
+            <GiftOfferSettings />
             <div className="setup-files-two-column">
             <div className="settings-section system-file-card setup-file-store">
               <div className="settings-section-title">Shop / Report Heading</div>

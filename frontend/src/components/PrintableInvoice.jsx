@@ -1,5 +1,6 @@
 import QRCode from 'qrcode';
 import React from 'react';
+import { giftOfferLabel } from '../utils/giftOffers';
 import { amountInWords, formatMoney, toNumber } from '../utils/money';
 import { INVOICE_TEMPLATES } from './invoiceTemplates';
 
@@ -1073,10 +1074,25 @@ function renderSection(section, invoice, template) {
   }
 }
 
+function IssuedGift({ gift }) {
+  return <section className="printed-shop-gift">
+    <strong style={{ display: 'block', fontSize: '13pt', fontWeight: 800, textAlign: 'center' }}>Store Gift Offer ({giftOfferLabel(gift.number)})</strong>
+    <ol style={{ fontWeight: 700 }}>{gift.items.map((item, index) => <li key={index}>{item}</li>)}</ol>
+  </section>;
+}
+
 export default function PrintableInvoice({ invoice, mode }) {
   const template = INVOICE_TEMPLATES[mode] || INVOICE_TEMPLATES.Thermal;
   if (!invoice) return null;
   if (template.paperClass === 'a4-paper') {
+    if (invoice.giftOffer?.items?.length) return <div className="a4-multi-page">
+      <A4OnePageInvoice invoice={invoice} template={template} />
+      <div className="print-invoice a4-paper a4-page-sheet shop-gift-a4-sheet">
+        <h2>{invoice.shop.shop_name}</h2>
+        <p>Invoice {invoice.invoiceNo}</p>
+        <IssuedGift gift={invoice.giftOffer} />
+      </div>
+    </div>;
     return <A4OnePageInvoice invoice={invoice} template={template} />;
   }
 
@@ -1094,6 +1110,7 @@ export default function PrintableInvoice({ invoice, mode }) {
         <strong>Scan Bill Details</strong>
       </div>
       <ExchangeDetails invoice={invoice} compact />
+      {invoice.giftOffer?.items?.length > 0 && <IssuedGift gift={invoice.giftOffer} />}
     </div>
   );
 }

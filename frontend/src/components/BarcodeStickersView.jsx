@@ -536,6 +536,7 @@ export default function BarcodeStickersView({ isActive = false, onBackToProductF
     printBusyRef.current = true;
     setIsPrinting(true);
     const printStartedAt = Date.now();
+    const printSearchVersion = searchVersionRef.current;
     if (sendToPrinter) setPrintingStickerCount(form.stickerCount);
     try {
       // Check the local queue before generating a file, which also adds stock.
@@ -586,10 +587,17 @@ export default function BarcodeStickersView({ isActive = false, onBackToProductF
           const remainingMs = 10000 - (Date.now() - printStartedAt);
           if (remainingMs > 0) await new Promise(resolve => window.setTimeout(resolve, remainingMs));
         }
-        setForm((current) => current.barcode === form.barcode && current.stickerCount === form.stickerCount
-          ? { ...current, stickerCount: '' }
-          : current);
-        window.setTimeout(() => stickerCountRef.current?.focus(), 30);
+        if (searchVersionRef.current === printSearchVersion) {
+          searchVersionRef.current += 1;
+          appliedSearchRef.current = null;
+          keyboardSelectionRef.current = false;
+          setIsSearching(false);
+          setSearchQuery('');
+          setSuggestions([]);
+          setSelectedSearchIndex(0);
+          setForm(current => ({ ...current, barcode: '', product_name: '', stickerCount: '' }));
+          focusStickerSearch(12);
+        }
       } catch (printErr) {
         setErrorMessage(printErr.response?.data?.error || printErr.message || 'Sticker file was created, but Windows could not send it to the printer.');
         setStatusMessage(`Stock recorded. Check the Windows queue for this batch before sending the saved labels again. File: ${result.output_name}`);

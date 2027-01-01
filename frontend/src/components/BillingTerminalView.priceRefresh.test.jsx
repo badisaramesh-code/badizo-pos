@@ -177,3 +177,116 @@ test('Continue with Next Customer parks an unresolved bill before opening a fres
 test('recovering Customer A preserves the current Customer B cart',async()=>{api.parkedCheckouts.mockReturnValue([{server:'S',payload:{checkout_request_id:'CUSTOMER-A-123',grand_total:'100'},savedState:{customerName:'Customer A'}}]);api.resolveParkedCheckout.mockResolvedValue({status:'SAVED',invoice_no:'INVOICE-A'});await mount();await act(async()=>Simulate.click([...container.querySelectorAll('button')].find(b=>b.textContent==='Finish / Recover Original')));expect(api.resolveParkedCheckout).toHaveBeenCalledWith(1,'CUSTOMER-A-123',{cancelUnsaved:false});expect(container.querySelector('tbody tr td:nth-child(7) input')).not.toBeNull();expect(api.checkout).not.toHaveBeenCalled();expect(container.textContent).toContain('Reprint INVOICE-A');});
 
 test('next-customer action stays in the compact secondary action group beside Clear Cart',async()=>{await mount();const next=[...container.querySelectorAll('button')].find(b=>b.textContent==='Continue with Next Customer');expect(next.classList.contains('primary-button')).toBe(false);expect(next.closest('.payment-panel')).not.toBeNull();expect(next.closest('.billing-cart-actions').nextElementSibling).toBeNull();expect(next.closest('.billing-cart-actions').textContent).toContain('Clear Cart');expect(container.querySelector('.billing-scanner-row').children[0].classList.contains('search-wrap')).toBe(true);});
+
+const scannedProduct = { barcode: '8903105035736', product_name: 'Handwash', sale_price: 139, mrp: 139 };
+
+test('Gift F closes the picker and sends all ten items with the unchanged sale total', async () => {
+  const items = Array.from({ length: 10 }, (_, index) => `Offer item ${index + 1}`);
+  api.fetchGiftOffers.mockResolvedValue({ 6: items });
+  api.checkout.mockResolvedValue({ invoice_no: 'GIFT-INVOICE', gift_offer: { number: 6, items } });
+  await mount();
+  const button = text => [...container.querySelectorAll('button')].find(element => element.textContent === text);
+  await act(async () => Simulate.click(button('Gifts')));
+  expect(container.querySelector('[aria-label="Gift A"]').disabled).toBe(true);
+  await act(async () => Simulate.click(container.querySelector('[aria-label="Gift F"]')));
+  expect(container.querySelector('[aria-labelledby="shop-gift-title"]')).toBeNull();
+  expect(button('Gift F selected')).toBeTruthy();
+  await act(async () => Simulate.click(completeButton()));
+  const [checkoutPayload] = api.checkout.mock.calls[0];
+  expect(checkoutPayload.gift_offer).toEqual({ number: 6, items });
+  expect(checkoutPayload.grand_total).toBe('100.00');
+  expect(PrintableInvoice.mock.calls.map(([props]) => props.invoice).find(value => value.invoiceNo === 'GIFT-INVOICE').giftOffer)
+    .toEqual({ number: 6, items });
+});
+
+test('checkout waits for an already received barcode lookup', async () => {
+  let finishLookup;
+  api.lookupExactProduct.mockImplementation(() => new Promise(resolve => { finishLookup = resolve; }));
+  await mount();
+  const scanner = container.querySelector('.billing-scanner-row input');
+  await act(async () => Simulate.paste(scanner, { clipboardData: { getData: () => scannedProduct.barcode } }));
+  await act(async () => jest.advanceTimersByTime(500));
+  await act(async () => Simulate.click(completeButton()));
+  expect(api.checkout).not.toHaveBeenCalled();
+  expect(container.textContent).toContain('Wait for the scanned product');
+  await act(async () => finishLookup(scannedProduct));
+  expect(container.textContent).toContain('HANDWASH');
+});
+
+test('pasting a barcode after a typed 50* prefix preserves the quantity', async () => {
+  api.lookupExactProduct.mockResolvedValue(scannedProduct);
+  await mount({ cart: [] });
+  const scanner = container.querySelector('.billing-scanner-row input');
+  await act(async () => { scanner.value = '50*'; Simulate.change(scanner); });
+  await act(async () => Simulate.paste(scanner, { clipboardData: { getData: () => scannedProduct.barcode } }));
+  await act(async () => jest.advanceTimersByTime(500));
+  expect(container.querySelector('tbody tr td:nth-child(7) input').value).toBe('50');
+});
+
+test('manual barcode entry waits for Enter and a second Enter during lookup adds only once', async () => {
+  const pending = [];
+  api.lookupExactProduct.mockImplementation(() => new Promise(resolve => pending.push(resolve)));
+  await mount({ cart: [] });
+  const scanner = container.querySelector('.billing-scanner-row input');
+  await act(async () => { scanner.value = scannedProduct.barcode; Simulate.change(scanner); });
+  await act(async () => jest.advanceTimersByTime(500));
+  expect(api.lookupExactProduct).not.toHaveBeenCalled();
+  await act(async () => Simulate.keyDown(scanner, { key: 'Enter' }));
+  await act(async () => Simulate.keyDown(scanner, { key: 'Enter' }));
+  await act(async () => pending.forEach(resolve => resolve(scannedProduct)));
+  expect(container.querySelector('tbody tr td:nth-child(7) input').value).toBe('1');
+});
+
+test('a completed scan does not erase the next manual search while its lookup is pending', async () => {
+  let finishLookup;
+  api.lookupExactProduct.mockImplementation(() => new Promise(resolve => { finishLookup = resolve; }));
+  await mount({ cart: [] });
+  const scanner = container.querySelector('.billing-scanner-row input');
+  await act(async () => Simulate.paste(scanner, { clipboardData: { getData: () => scannedProduct.barcode } }));
+  await act(async () => jest.advanceTimersByTime(500));
+  await act(async () => { scanner.value = 'soap'; Simulate.change(scanner); });
+  await act(async () => finishLookup(scannedProduct));
+  expect(scanner.value).toBe('soap');
+});
+
+test.each(['Enter', 'timer'])('a keyboard scanner preserves the 50* quantity through %s', async (finish) => {
+  api.lookupExactProduct.mockResolvedValue(scannedProduct);
+  await mount({ cart: [] });
+  const scanner = container.querySelector('.billing-scanner-row input');
+  await act(async () => {
+    scanner.value = '50*';
+    Simulate.change(scanner);
+  });
+  for (const key of scannedProduct.barcode) {
+    await act(async () => Simulate.keyDown(scanner, { key }));
+  }
+  if (finish === 'Enter') await act(async () => Simulate.keyDown(scanner, { key: 'Enter' }));
+  await act(async () => jest.advanceTimersByTime(500));
+  expect(api.lookupExactProduct).toHaveBeenCalledWith(scannedProduct.barcode);
+  expect(container.querySelector('tbody tr td:nth-child(7) input').value).toBe('50');
+});
+
+test('a scan followed by Enter before the timer adds once and a second scan still counts', async () => {
+  api.lookupExactProduct.mockResolvedValue(scannedProduct);
+  await mount({ cart: [] });
+  const scanner = container.querySelector('.billing-scanner-row input');
+  for (const quantity of ['1', '2']) {
+    await act(async () => Simulate.paste(scanner, { clipboardData: { getData: () => scannedProduct.barcode } }));
+    await act(async () => Simulate.keyDown(scanner, { key: 'Enter' }));
+    await act(async () => jest.advanceTimersByTime(500));
+    expect(container.querySelector('tbody tr td:nth-child(7) input').value).toBe(quantity);
+  }
+});
+
+test('a scan lookup finishing after Clear Cart cannot add to the new bill', async () => {
+  let finishLookup;
+  api.lookupExactProduct.mockImplementation(() => new Promise(resolve => { finishLookup = resolve; }));
+  api.abandonPendingCheckout.mockResolvedValue({ status: 'ABANDONED' });
+  await mount();
+  const scanner = container.querySelector('.billing-scanner-row input');
+  await act(async () => Simulate.paste(scanner, { clipboardData: { getData: () => scannedProduct.barcode } }));
+  await act(async () => jest.advanceTimersByTime(500));
+  await act(async () => Simulate.click([...container.querySelectorAll('button')].find(button => button.textContent === 'Clear Cart')));
+  await act(async () => finishLookup(scannedProduct));
+  expect(container.querySelector('tbody tr td:nth-child(7) input')).toBeNull();
+});
